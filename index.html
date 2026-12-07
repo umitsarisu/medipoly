@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>MEDİPOLY — Online Monopoly</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap');
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: 'Montserrat', sans-serif;
+    background: #0f172a;
+    color: #f8fafc;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    user-select: none;
+  }
+
+  /* Tahta Düzeni */
+  .board-wrapper {
+    width: 100vw;
+    max-width: 540px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    padding: 4px;
+  }
+  .board-grid {
+    display: grid;
+    grid-template-columns: 1.45fr repeat(9, 1fr) 1.45fr;
+    grid-template-rows: 1.45fr repeat(9, 1fr) 1.45fr;
+    width: 100%;
+    height: 100%;
+    background: #cde6d0;
+    border: 3px solid #1e293b;
+    border-radius: 8px;
+    position: relative;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  }
+
+  .cell {
+    border: 1px solid #334155;
+    background: #e8f5e9;
+    color: #0f172a;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    overflow: hidden;
+    cursor: pointer;
+    padding: 1px;
+  }
+  .cell:active { filter: brightness(0.92); }
+
+  /* Renk Şeritleri */
+  .color-bar-top { width: 100%; height: 22%; border-bottom: 1px solid #334155; flex-shrink: 0; }
+  .color-bar-bottom { width: 100%; height: 22%; border-top: 1px solid #334155; flex-shrink: 0; }
+  .color-bar-left { height: 100%; width: 22%; border-right: 1px solid #334155; flex-shrink: 0; }
+  .color-bar-right { height: 100%; width: 22%; border-left: 1px solid #334155; flex-shrink: 0; }
+
+  .cell-horizontal { flex-direction: row; }
+
+  .cell-name {
+    font-size: clamp(5.5px, 1.45vw, 8.5px);
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+    width: 100%;
+    padding: 0 1px;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+  }
+  .cell-price {
+    font-size: clamp(5.5px, 1.4vw, 8px);
+    font-weight: 700;
+    color: #1e293b;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .corner-cell {
+    background: #dcedc8;
+    justify-content: center;
+    padding: 2px;
+  }
+  .corner-title {
+    font-size: clamp(6.5px, 1.7vw, 10px);
+    font-weight: 900;
+    text-align: center;
+    line-height: 1.1;
+  }
+
+  /* Sahiplik Noktası ve Evler */
+  .owner-dot {
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1px solid #fff;
+    box-shadow: 0 0 3px rgba(0,0,0,0.8);
+    z-index: 5;
+  }
+  .houses-badge {
+    position: absolute;
+    font-size: 7px;
+    font-weight: 900;
+    background: #15803d;
+    color: #fff;
+    padding: 0 2px;
+    border-radius: 2px;
+    z-index: 6;
+    line-height: 1.1;
+  }
+  .mortgaged-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    color: #fca5a5;
+    font-size: 6px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 7;
+  }
+
+  /* Piyonlar */
+  .tokens-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 20;
+  }
+  .token-pawn {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    border: 2px solid #ffffff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.85);
+    transform: translate(-50%, -50%);
+    transition: left 0.16s ease-out, top 0.16s ease-out;
+  }
+  @keyframes hopAnim {
+    0% { transform: translate(-50%, -50%) scale(1); }
+    50% { transform: translate(-50%, -95%) scale(1.28); }
+    100% { transform: translate(-50%, -50%) scale(1); }
+  }
+  .token-hop {
+    animation: hopAnim 0.18s ease-in-out;
+  }
+
+  /* Orta Alan */
+  .board-center {
+    grid-column: 2 / 11;
+    grid-row: 2 / 11;
+    background: #bfe0c4;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px;
+    position: relative;
+    overflow: hidden;
+  }
+  .logo-banner {
+    background: #dc2626;
+    color: #fff;
+    font-weight: 900;
+    font-size: clamp(13px, 3.8vw, 22px);
+    letter-spacing: 1.5px;
+    padding: 3px 14px;
+    border: 2px solid #fff;
+    border-radius: 6px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    transform: rotate(-4deg);
+    margin-top: 2px;
+  }
+  .dice-box {
+    width: clamp(28px, 7.5vw, 40px);
+    height: clamp(28px, 7.5vw, 40px);
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 7px;
+    border: 2px solid #334155;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(14px, 4vw, 20px);
+    font-weight: 900;
+    box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+  }
+  @keyframes diceShake {
+    0%, 100% { transform: rotate(0deg) scale(1); }
+    25% { transform: rotate(-14deg) scale(1.1); }
+    75% { transform: rotate(14deg) scale(1.1); }
+  }
+  .dice-rolling { animation: diceShake 0.25s infinite; }
+
+  .center-log {
+    background: rgba(15, 23, 42, 0.85);
+    color: #f8fafc;
+    font-size: clamp(8.5px, 2.3vw, 11.5px);
+    font-weight: 700;
+    text-align: center;
+    padding: 5px 8px;
+    border-radius: 8px;
+    width: 94%;
+    line-height: 1.25;
+  }
+  .decks-row {
+    display: flex;
+    gap: 6px;
+    width: 94%;
+    justify-content: center;
+    margin-bottom: 2px;
+  }
+  .deck-card {
+    flex: 1;
+    border-radius: 6px;
+    padding: 4px 3px;
+    text-align: center;
+    font-size: clamp(7px, 1.9vw, 9.5px);
+    font-weight: 900;
+    color: #fff;
+    border: 1.5px dashed rgba(255,255,255,0.75);
+    box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+    line-height: 1.1;
+  }
+  .deck-pulse {
+    animation: pulseGlow 0.7s infinite alternate;
+  }
+  @keyframes pulseGlow {
+    from { transform: scale(1); box-shadow: 0 0 4px #fff; }
+    to { transform: scale(1.06); box-shadow: 0 0 14px #fde047; }
+  }
+
+  /* Yatay Kaydırmalı Oyuncu Şeridi */
+  .players-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px 8px;
+    scrollbar-width: none;
+  }
+  .players-strip::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body>
+
+<!-- ÜST BİLGİ ÇUBUĞU -->
+<header class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center justify-between max-w-[540px] mx-auto">
+  <div class="flex items-center gap-2">
+    <span class="bg-red-600 text-white font-black text-xs px-2 py-1 rounded tracking-wider">MEDİPOLY</span>
+    <span id="headerRoomBadge" class="hidden bg-slate-800 text-emerald-400 font-extrabold text-xs px-2 py-1 rounded border border-slate-700">Oda: ----</span>
+  </div>
+  <div class="flex items-center gap-1.5 text-[11px] font-bold">
+    <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+    <span id="connText" class="text-slate-300">Bağlanıyor...</span>
+  </div>
+</header>
+
+<!-- EKRAN 1: LOBİ -->
+<main id="lobbyScreen" class="max-w-[540px] mx-auto p-4 space-y-4">
+  <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 space-y-4 shadow-xl">
+    <div class="text-center">
+      <h1 class="text-xl font-black text-white">Online Masa Oyunu</h1>
+      <p class="text-xs text-slate-400 mt-0.5">Oda kur veya arkadaşının odasına katıl</p>
+    </div>
+
+    <div>
+      <label class="block text-xs font-bold text-slate-300 mb-1">Oyuncu Adın</label>
+      <input id="playerNameInput" type="text" maxlength="14" placeholder="Örn: Ümit" class="w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-bold text-white focus:outline-none focus:border-emerald-500">
+    </div>
+
+    <div>
+      <label class="block text-xs font-bold text-slate-300 mb-1.5">Piyon & Rengini Seç</label>
+      <div id="pawnSelector" class="grid grid-cols-6 gap-2"></div>
+    </div>
+
+    <div class="pt-1 space-y-2.5">
+      <button id="createRoomBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-extrabold py-3 rounded-xl text-sm shadow-lg transition">
+        + Yeni Oda Kur
+      </button>
+
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input id="joinCodeInput" type="text" maxlength="6" placeholder="Oda Kodu (Örn: MD49)" class="min-w-0 w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-black uppercase text-center tracking-widest text-white focus:outline-none focus:border-sky-500">
+        <button id="joinRoomBtn" class="w-full sm:w-auto sm:px-6 bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-extrabold py-2.5 rounded-xl text-sm shrink-0 transition">
+          Katıl
+        </button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- EKRAN 2: BEKLEME ODASI -->
+<section id="waitingScreen" class="hidden max-w-[540px] mx-auto p-4 space-y-4">
+  <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-4 shadow-xl">
+    <div class="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-slate-700">
+      <div>
+        <div class="text-[11px] text-slate-400 font-bold">ODA KODU</div>
+        <div id="waitRoomCode" class="text-2xl font-black text-emerald-400 tracking-widest">----</div>
+      </div>
+      <button id="shareInviteBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl shadow flex items-center gap-1.5">
+        <span>🔗</span> Davet Linki Paylaş
+      </button>
+    </div>
+
+    <div>
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold text-slate-300">Masadaki Oyuncular (<span id="waitPlayerCount">0</span>/6)</span>
+        <button id="addBotBtn" class="bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold px-2.5 py-1 rounded-lg">
+          + Bot Ekle
+        </button>
+      </div>
+      <div id="waitPlayersList" class="space-y-2"></div>
+    </div>
+
+    <div class="flex gap-2 pt-2">
+      <button id="leaveRoomBtn" class="w-1/3 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-3 rounded-xl text-xs">
+        Ayrıl
+      </button>
+      <button id="startGameBtn" class="w-2/3 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3 rounded-xl text-sm shadow-lg">
+        Oyunu Başlat
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- EKRAN 3: OYUN ALANI -->
+<section id="gameScreen" class="hidden max-w-[540px] mx-auto pb-24">
+  <!-- Oyuncu Kartları -->
+  <div id="playersStrip" class="players-strip bg-slate-900/90 border-b border-slate-800"></div>
+
+  <!-- Tahta -->
+  <div class="board-wrapper">
+    <div id="boardGrid" class="board-grid">
+      <div class="board-center">
+        <div class="logo-banner">MEDİPOLY</div>
+        <div class="flex items-center gap-3 my-1">
+          <div id="die1" class="dice-box">🎲</div>
+          <div id="die2" class="dice-box">🎲</div>
+        </div>
+        <div id="centerLog" class="center-log">Oyun başladı! Zar at bekleniyor...</div>
+        <div class="decks-row">
+          <div id="deckCommunity" class="deck-card bg-sky-600">📦 KAMU FONU</div>
+          <div id="deckChance" class="deck-card bg-orange-600">❓ ŞANS KARTI</div>
+        </div>
+      </div>
+      <div id="tokensLayer" class="tokens-layer"></div>
+    </div>
+  </div>
+
+  <!-- Aksiyon Kontrolleri -->
+  <div class="px-3 pt-2 space-y-2">
+    <div id="primaryActions" class="flex flex-wrap gap-2 justify-center"></div>
+
+    <div class="grid grid-cols-3 gap-2 pt-1">
+      <button id="openPropsBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold py-2 rounded-xl text-xs">
+        🏠 Mülklerim
+      </button>
+      <button id="openTradeBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold py-2 rounded-xl text-xs">
+        🤝 Takas
+      </button>
+      <button id="openLogBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold py-2 rounded-xl text-xs">
+        📜 Geçmiş
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- MODAL: TAPU / KARE DETAYI -->
+<div id="tileModal" class="hidden fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-xs w-full overflow-hidden shadow-2xl">
+    <div id="tileModalHeader" class="p-3 text-center font-black text-white text-sm">Mülk Adı</div>
+    <div id="tileModalBody" class="p-4 text-xs space-y-2 text-slate-200"></div>
+    <div class="p-3 bg-slate-900 flex justify-end">
+      <button onclick="closeModal('tileModal')" class="bg-slate-700 text-white font-bold px-4 py-1.5 rounded-lg text-xs">Kapat</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: ÇEKİLEN KART -->
+<div id="cardModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border-2 border-amber-400 rounded-2xl max-w-xs w-full p-5 text-center space-y-3 shadow-2xl">
+    <div id="cardModalType" class="text-xs font-black uppercase tracking-widest text-amber-400">ŞANS KARTI</div>
+    <div id="cardModalText" class="text-sm font-bold text-white leading-relaxed"></div>
+    <button onclick="closeModal('cardModal')" class="w-full bg-amber-500 text-slate-950 font-black py-2 rounded-xl text-xs">Tamam</button>
+  </div>
+</div>
+
+<!-- MODAL: MÜLKLERİM (EV/OTEL & İPOTEK) -->
+<div id="propsModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-sm w-full max-h-[80vh] flex flex-col shadow-2xl">
+    <div class="p-3 border-b border-slate-700 flex justify-between items-center">
+      <span class="font-black text-sm">Tapularım & İnşaat</span>
+      <button onclick="closeModal('propsModal')" class="text-slate-400 font-bold text-sm px-2">✕</button>
+    </div>
+    <div id="propsModalList" class="p-3 overflow-y-auto space-y-2 text-xs"></div>
+  </div>
+</div>
+
+<!-- MODAL: TAKAS -->
+<div id="tradeModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-sm w-full max-h-[85vh] flex flex-col shadow-2xl">
+    <div class="p-3 border-b border-slate-700 flex justify-between items-center">
+      <span class="font-black text-sm">Oyuncular Arası Takas</span>
+      <button onclick="closeModal('tradeModal')" class="text-slate-400 font-bold text-sm px-2">✕</button>
+    </div>
+    <div id="tradeModalBody" class="p-3 overflow-y-auto space-y-3 text-xs"></div>
+  </div>
+</div>
+
+<!-- MODAL: GEÇMİŞ KAYITLARI -->
+<div id="logModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-sm w-full max-h-[75vh] flex flex-col shadow-2xl">
+    <div class="p-3 border-b border-slate-700 flex justify-between items-center">
+      <span class="font-black text-sm">Oyun Günlüğü</span>
+      <button onclick="closeModal('logModal')" class="text-slate-400 font-bold text-sm px-2">✕</button>
+    </div>
+    <div id="logModalList" class="p-3 overflow-y-auto space-y-1.5 text-xs text-slate-300"></div>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, set, get, update, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyDVLZeCErfESIVMZiQqL3Fjt_kLGf8uv-I",
+    authDomain: "medipoly.firebaseapp.com",
+    databaseURL: "https://medipoly-default-rtdb.firebaseio.com",
+    projectId: "medipoly",
+    storageBucket: "medipoly.firebasestorage.app",
+    messagingSenderId: "1003752598296",
+    appId: "1:1003752598296:web:8de2708045c2408cef8c6d"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+
+  // Bağlantı Durumu
+  onValue(ref(db, ".info/connected"), (snap) => {
+    const dot = document.getElementById("connDot");
+    const txt = document.getElementById("connText");
+    if (snap.val() === true) {
+      dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+      txt.textContent = "RTDB Bağlı";
+      txt.className = "text-emerald-400";
+    } else {
+      dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
+      txt.textContent = "Bağlanıyor...";
+      txt.className = "text-amber-400";
+    }
+  });
+
+  // Sabitler
+  const PAWNS = [
+    { icon: "🚗", color: "#ef4444" },
+    { icon: "🚢", color: "#3b82f6" },
+    { icon: "🎩", color: "#10b981" },
+    { icon: "🐕", color: "#f59e0b" },
+    { icon: "✈️", color: "#a855f7" },
+    { icon: "🎸", color: "#ec4899" }
+  ];
+
+  const GROUP_COLORS = {
+    brown: "#78350f",
+    lightblue: "#38bdf8",
+    pink: "#db2777",
+    orange: "#ea580c",
+    red: "#dc2626",
+    yellow: "#eab308",
+    green: "#16a34a",
+    darkblue: "#1d4ed8",
+    station: "#334155",
+    utility: "#475569"
+  };
+
+  // Klasik İstanbul Monopoly 40 Kare (₺150.000 Başlangıç / ₺20.000 Geçiş)
+  const TILES = [
+    { id: 0, name: "BAŞLA", short: "BAŞLA", type: "go", desc: "Geçerken ₺20.000 maaş alırsın." },
+    { id: 1, name: "Kasımpaşa", short: "Kasımpaşa", type: "prop", group: "brown", price: 6000, rent: [200, 1000, 3000, 9000, 16000, 25000], houseCost: 5000 },
+    { id: 2, name: "Kamu Fonu", short: "Kamu", type: "community" },
+    { id: 3, name: "Dolapdere", short: "Dolapdere", type: "prop", group: "brown", price: 6000, rent: [400, 2000, 6000, 18000, 32000, 45000], houseCost: 5000 },
+    { id: 4, name: "Gelir Vergisi", short: "G.Vergisi", type: "tax", amount: 20000 },
+    { id: 5, name: "Haydarpaşa İskelesi", short: "Haydarpaşa", type: "station", group: "station", price: 20000 },
+    { id: 6, name: "Sultanahmet", short: "S.Ahmet", type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
+    { id: 7, name: "Şans", short: "Şans", type: "chance" },
+    { id: 8, name: "Karaköy", short: "Karaköy", type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
+    { id: 9, name: "Sirkeci", short: "Sirkeci", type: "prop", group: "lightblue", price: 12000, rent: [800, 4000, 10000, 30000, 45000, 60000], houseCost: 5000 },
+    { id: 10, name: "KODES / Ziyaret", short: "KODES", type: "jail", desc: "Ziyaretçiysen sorun yok; mahkumsan çift zar at veya ₺5.000 kefalet öde." },
+    { id: 11, name: "Beyoğlu", short: "Beyoğlu", type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
+    { id: 12, name: "Elektrik İdaresi", short: "Elektrik", type: "utility", group: "utility", price: 15000 },
+    { id: 13, name: "Beşiktaş", short: "Beşiktaş", type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
+    { id: 14, name: "Taksim", short: "Taksim", type: "prop", group: "pink", price: 16000, rent: [1200, 6000, 18000, 50000, 70000, 90000], houseCost: 10000 },
+    { id: 15, name: "Kadıköy İskelesi", short: "Kadıköy İsk.", type: "station", group: "station", price: 20000 },
+    { id: 16, name: "Harbiye", short: "Harbiye", type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
+    { id: 17, name: "Kamu Fonu", short: "Kamu", type: "community" },
+    { id: 18, name: "Şişli", short: "Şişli", type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
+    { id: 19, name: "Mecidiyeköy", short: "Mecidiyeköy", type: "prop", group: "orange", price: 20000, rent: [1600, 8000, 22000, 60000, 80000, 100000], houseCost: 10000 },
+    { id: 20, name: "ÜCRETSİZ OTOPARK", short: "OTOPARK", type: "parking", desc: "Güvenli dinlenme alanı." },
+    { id: 21, name: "Bostancı", short: "Bostancı", type: "prop", group: "red", price: 22000, rent: [1800, 9000, 25000, 70000, 87500,
