@@ -18,18 +18,18 @@
     user-select: none;
   }
 
-  /* Tahta Düzeni: Kenar kartları uzatıldı */
+  /* Tahta Düzeni */
   .board-wrapper {
     width: 100vw;
-    max-width: 620px;
+    max-width: 680px;
     aspect-ratio: 1 / 1;
     margin: 0 auto;
     padding: 4px;
   }
   .board-grid {
     display: grid;
-    grid-template-columns: 1.65fr repeat(9, 1fr) 1.65fr;
-    grid-template-rows: 1.65fr repeat(9, 1fr) 1.65fr;
+    grid-template-columns: 2.05fr repeat(9, 1fr) 2.05fr;
+    grid-template-rows: 2.05fr repeat(9, 1fr) 2.05fr;
     width: 100%;
     height: 100%;
     background: #cde6d0;
@@ -54,52 +54,82 @@
   }
   .cell:active { filter: brightness(0.92); }
 
-  /* Renk Şeritleri (Piyonlar bu şeritlerin üzerine hizalanır) */
-  .color-bar-top { width: 100%; height: 24%; border-bottom: 1.5px solid #334155; flex-shrink: 0; }
-  .color-bar-bottom { width: 100%; height: 24%; border-top: 1.5px solid #334155; flex-shrink: 0; }
-  .color-bar-left { height: 100%; width: 24%; border-right: 1.5px solid #334155; flex-shrink: 0; }
-  .color-bar-right { height: 100%; width: 24%; border-left: 1.5px solid #334155; flex-shrink: 0; }
+  /* Renk Şeritleri */
+  .color-bar-top { width: 100%; height: 20%; border-bottom: 1.5px solid #334155; flex-shrink: 0; }
+  .color-bar-bottom { width: 100%; height: 20%; border-top: 1.5px solid #334155; flex-shrink: 0; }
+  .color-bar-left { height: 100%; width: 18%; border-right: 1.5px solid #334155; flex-shrink: 0; }
+  .color-bar-right { height: 100%; width: 18%; border-left: 1.5px solid #334155; flex-shrink: 0; }
 
   .cell-horizontal { flex-direction: row; }
 
-  /* Üst ve Alt Sıra Yazıları Yukarı/Çapraz Okunaklı */
+  /* Üst ve Alt Sıra: Sağ Üste Doğru Çapraz Yazılar */
   .vertical-text-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    flex: 1;
+    width: 100%;
+    height: 80%;
+    overflow: hidden;
+    padding: 1px 0 2px 0;
+    position: relative;
+  }
+  .diag-title-box {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+  }
+  .cell-name-diagonal {
+    transform: rotate(-34deg);
+    transform-origin: center center;
+    font-size: clamp(5.5px, 1.32vw, 8.4px);
+    font-weight: 800;
+    line-height: 1.02;
+    text-align: center;
+    white-space: nowrap;
+    letter-spacing: -0.2px;
+  }
+
+  /* Sağ ve Sol Yatay Hücre Yazıları (Kadıköy İskelesi, Elektrik İdaresi tam sığacak şekilde sıkılaştırıldı) */
+  .side-content-wrap {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     flex: 1;
-    width: 100%;
+    height: 100%;
+    min-width: 0;
     overflow: hidden;
-    padding: 1px;
-  }
-  .cell-name-vertical {
-    writing-mode: vertical-rl;
-    transform: rotate(195deg);
-    font-size: clamp(6.5px, 1.55vw, 9.5px);
-    font-weight: 800;
-    line-height: 1.05;
-    max-height: 68%;
-    text-align: center;
-    white-space: nowrap;
+    padding: 1px 1px;
+    gap: 1px;
   }
   .cell-name-side {
-    font-size: clamp(6.5px, 1.5vw, 9px);
+    font-size: clamp(5.6px, 1.34vw, 8.5px);
     font-weight: 800;
-    line-height: 1.05;
+    line-height: 1.0;
     text-align: center;
     width: 100%;
-    word-break: break-word;
+    white-space: nowrap;
+    letter-spacing: -0.2px;
+  }
+  .side-icon {
+    font-size: clamp(9px, 2.2vw, 14px);
+    line-height: 0.95;
   }
   .cell-price {
-    font-size: clamp(7px, 1.65vw, 10px);
+    font-size: clamp(5.6px, 1.32vw, 8.4px);
     font-weight: 900;
     color: #0f172a;
-    line-height: 1.05;
+    line-height: 1.0;
     white-space: nowrap;
-    background: rgba(255,255,255,0.55);
+    background: rgba(255,255,255,0.75);
     padding: 0 2px;
     border-radius: 2px;
+    flex-shrink: 0;
   }
 
   .corner-cell {
@@ -108,13 +138,13 @@
     padding: 2px;
   }
   .corner-title {
-    font-size: clamp(7.5px, 1.8vw, 11px);
+    font-size: clamp(6.8px, 1.65vw, 10px);
     font-weight: 900;
     text-align: center;
-    line-height: 1.1;
+    line-height: 1.08;
   }
 
-  /* Genişletilmiş Sahiplik Şeridi / Göstergesi */
+  /* Sahiplik Şeridi / Ev Rozeti / İpotek */
   .owner-strip {
     position: absolute;
     z-index: 6;
@@ -123,7 +153,7 @@
   }
   .houses-badge {
     position: absolute;
-    font-size: 8px;
+    font-size: 7.5px;
     font-weight: 900;
     background: #14532d;
     color: #fff;
@@ -135,9 +165,9 @@
   .mortgaged-overlay {
     position: absolute;
     inset: 0;
-    background: rgba(15, 23, 42, 0.62);
+    background: rgba(15, 23, 42, 0.68);
     color: #fca5a5;
-    font-size: 7px;
+    font-size: 6.5px;
     font-weight: 900;
     display: flex;
     align-items: center;
@@ -164,14 +194,14 @@
     border: 2px solid #ffffff;
     box-shadow: 0 2px 6px rgba(0,0,0,0.9);
     transform: translate(-50%, -50%);
-    transition: left 0.16s ease-out, top 0.16s ease-out;
+    transition: left 0.14s ease-out, top 0.14s ease-out;
   }
   @keyframes hopAnim {
     0% { transform: translate(-50%, -50%) scale(1); }
-    50% { transform: translate(-50%, -95%) scale(1.3); }
+    50% { transform: translate(-50%, -95%) scale(1.28); }
     100% { transform: translate(-50%, -50%) scale(1); }
   }
-  .token-hop { animation: hopAnim 0.18s ease-in-out; }
+  .token-hop { animation: hopAnim 0.16s ease-in-out; }
 
   /* Orta Alan */
   .board-center {
@@ -190,7 +220,7 @@
     background: #dc2626;
     color: #fff;
     font-weight: 900;
-    font-size: clamp(13px, 3.6vw, 22px);
+    font-size: clamp(13px, 3.5vw, 22px);
     letter-spacing: 1.5px;
     padding: 3px 14px;
     border: 2px solid #fff;
@@ -199,8 +229,8 @@
     transform: rotate(-3deg);
   }
   .dice-box {
-    width: clamp(30px, 7.2vw, 42px);
-    height: clamp(30px, 7.2vw, 42px);
+    width: clamp(28px, 6.8vw, 42px);
+    height: clamp(28px, 6.8vw, 42px);
     background: #ffffff;
     color: #0f172a;
     border-radius: 8px;
@@ -208,7 +238,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: clamp(15px, 4vw, 21px);
+    font-size: clamp(14px, 3.8vw, 21px);
     font-weight: 900;
     box-shadow: 0 3px 6px rgba(0,0,0,0.3);
   }
@@ -219,11 +249,10 @@
   }
   .dice-rolling { animation: diceShake 0.25s infinite; }
 
-  /* Satır Satır Bilgi Alanı */
   .center-log {
-    background: rgba(15, 23, 42, 0.9);
+    background: rgba(15, 23, 42, 0.92);
     color: #f8fafc;
-    font-size: clamp(8.5px, 2.1vw, 11px);
+    font-size: clamp(8px, 2vw, 11px);
     font-weight: 700;
     text-align: left;
     padding: 5px 8px;
@@ -231,7 +260,7 @@
     width: 96%;
     max-height: 36%;
     overflow-y: auto;
-    line-height: 1.3;
+    line-height: 1.28;
   }
   .center-log div {
     border-bottom: 1px solid rgba(255,255,255,0.1);
@@ -250,7 +279,7 @@
     border-radius: 6px;
     padding: 4px;
     text-align: center;
-    font-size: clamp(7.5px, 1.9vw, 10px);
+    font-size: clamp(7px, 1.8vw, 10px);
     font-weight: 900;
     color: #fff;
     border: 1.5px dashed rgba(255,255,255,0.8);
@@ -275,19 +304,22 @@
 <body>
 
 <!-- ÜST BİLGİ ÇUBUĞU -->
-<header class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center justify-between max-w-[620px] mx-auto">
+<header class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center justify-between max-w-[680px] mx-auto sticky top-0 z-40">
   <div class="flex items-center gap-2">
     <span class="bg-red-600 text-white font-black text-xs px-2 py-1 rounded tracking-wider">MEDİPOLY</span>
     <span id="headerRoomBadge" class="hidden bg-slate-800 text-emerald-400 font-extrabold text-xs px-2 py-1 rounded border border-slate-700">Oda: ----</span>
   </div>
-  <div class="flex items-center gap-1.5 text-[11px] font-bold">
-    <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
-    <span id="connText" class="text-slate-300">Bağlanıyor...</span>
+  <div class="flex items-center gap-2.5 text-[11px] font-bold">
+    <button id="soundToggleBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1 rounded-lg text-xs" title="Ses Efektleri">🔊</button>
+    <div class="flex items-center gap-1.5">
+      <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+      <span id="connText" class="text-slate-300">Bağlanıyor...</span>
+    </div>
   </div>
 </header>
 
 <!-- EKRAN 1: LOBİ -->
-<main id="lobbyScreen" class="max-w-[620px] mx-auto p-4 space-y-4">
+<main id="lobbyScreen" class="max-w-[680px] mx-auto p-4 space-y-4">
   <div class="bg-slate-800/90 border border-slate-700 rounded-2xl p-4 space-y-4 shadow-xl">
     <div class="text-center">
       <h1 class="text-xl font-black text-white">Online Masa Oyunu</h1>
@@ -320,7 +352,7 @@
 </main>
 
 <!-- EKRAN 2: BEKLEME ODASI -->
-<section id="waitingScreen" class="hidden max-w-[620px] mx-auto p-4 space-y-4">
+<section id="waitingScreen" class="hidden max-w-[680px] mx-auto p-4 space-y-4">
   <div class="bg-slate-800 border border-slate-700 rounded-2xl p-4 space-y-4 shadow-xl">
     <div class="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-slate-700">
       <div>
@@ -332,7 +364,6 @@
       </button>
     </div>
 
-    <!-- Bekleme odasında piyon değiştirme (Dolu ikonlar kilitli) -->
     <div>
       <div class="text-xs font-bold text-slate-300 mb-1.5">Piyon Değiştir (Seçilenler Kilitlenir):</div>
       <div id="waitPawnSelector" class="grid grid-cols-6 gap-2"></div>
@@ -360,8 +391,7 @@
 </section>
 
 <!-- EKRAN 3: OYUN ALANI -->
-<section id="gameScreen" class="hidden max-w-[620px] mx-auto pb-16">
-  <!-- Oyuncu Kartları -->
+<section id="gameScreen" class="hidden max-w-[680px] mx-auto pb-16">
   <div id="playersStrip" class="players-strip bg-slate-900/95 border-b border-slate-800"></div>
 
   <!-- Tahta -->
@@ -400,7 +430,7 @@
     </div>
   </div>
 
-  <!-- SAYFA ALTI: AÇIK TAPU KARTLARI (RENK GRUPLARINA GÖRE) -->
+  <!-- SAYFA ALTI: AÇIK TAPU KARTLARI -->
   <div class="px-3 pt-5 space-y-3">
     <div class="flex items-center justify-between border-b border-slate-700 pb-1.5">
       <h2 class="text-sm font-black text-white tracking-wide">🏠 SAHİP OLDUĞUN TAPU SENETLERİ</h2>
@@ -410,7 +440,7 @@
   </div>
 </section>
 
-<!-- MODAL: CANLI AÇIK ARTIRMA (TÜM OYUNCULARDA AÇILIR) -->
+<!-- MODAL: CANLI AÇIK ARTIRMA -->
 <div id="auctionModal" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
   <div class="bg-slate-800 border-2 border-amber-400 rounded-2xl max-w-sm w-full overflow-hidden shadow-2xl">
     <div id="auctionHeader" class="p-3 text-center font-black text-white text-sm bg-amber-600">🔨 AÇIK ARTIRMA</div>
@@ -432,7 +462,7 @@
   </div>
 </div>
 
-<!-- MODAL: GELEN TAKAS TEKLİFİ (MUHATAP EKRANI) -->
+<!-- MODAL: GELEN TAKAS TEKLİFİ -->
 <div id="incomingTradeModal" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
   <div class="bg-slate-800 border-2 border-indigo-400 rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl">
     <div class="text-center font-black text-indigo-300 text-sm">🤝 YENİ TAKAS TEKLİFİ</div>
@@ -455,7 +485,7 @@
   </div>
 </div>
 
-<!-- MODAL: ÇEKİLEN KART (TÜM OYUNCULARDA GÖRÜNÜR) -->
+<!-- MODAL: ÇEKİLEN KART -->
 <div id="cardModal" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
   <div class="bg-slate-800 border-2 border-amber-400 rounded-2xl max-w-xs w-full p-5 text-center space-y-3 shadow-2xl">
     <div id="cardModalDrawer" class="text-[11px] font-bold text-slate-300">Oyuncu kart çekti</div>
@@ -489,7 +519,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getDatabase, ref, set, get, update, onValue, off } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+  import { getDatabase, ref, set, get, update, onValue, off, runTransaction, onDisconnect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyDVLZeCErfESIVMZiQqL3Fjt_kLGf8uv-I",
@@ -503,6 +533,59 @@
 
   const app = initializeApp(firebaseConfig);
   const db = getDatabase(app);
+
+  // --- WEB AUDIO API SES EFEKTLERİ ---
+  let soundEnabled = localStorage.getItem("medipoly_sound") !== "off";
+  let audioCtx = null;
+
+  const soundBtn = document.getElementById("soundToggleBtn");
+  soundBtn.textContent = soundEnabled ? "🔊" : "🔇";
+  soundBtn.onclick = () => {
+    soundEnabled = !soundEnabled;
+    localStorage.setItem("medipoly_sound", soundEnabled ? "on" : "off");
+    soundBtn.textContent = soundEnabled ? "🔊" : "🔇";
+    if (soundEnabled) playSfx("coin");
+  };
+
+  function playSfx(type) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+
+      const tone = (freq, start, dur, wave = "sine", vol = 0.12) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, now + start);
+        gain.gain.setValueAtTime(vol, now + start);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + start);
+        osc.stop(now + start + dur);
+      };
+
+      if (type === "dice") {
+        [0, 0.06, 0.12, 0.18].forEach((t, i) => tone(190 + i * 55, t, 0.05, "triangle", 0.14));
+      } else if (type === "step") {
+        tone(520, 0, 0.045, "sine", 0.07);
+      } else if (type === "coin") {
+        tone(987, 0, 0.08, "sine", 0.12);
+        tone(1318, 0.08, 0.18, "sine", 0.12);
+      } else if (type === "pay") {
+        tone(340, 0, 0.1, "sawtooth", 0.09);
+        tone(220, 0.1, 0.18, "sawtooth", 0.09);
+      } else if (type === "build") {
+        tone(320, 0, 0.07, "square", 0.09);
+        tone(480, 0.08, 0.1, "square", 0.09);
+      } else if (type === "alert") {
+        tone(440, 0, 0.1, "triangle", 0.13);
+        tone(370, 0.12, 0.16, "triangle", 0.13);
+      }
+    } catch (_) {}
+  }
 
   onValue(ref(db, ".info/connected"), (snap) => {
     const dot = document.getElementById("connDot");
@@ -543,46 +626,46 @@
   const GROUP_ORDER = ["brown", "lightblue", "pink", "orange", "red", "yellow", "green", "darkblue", "station", "utility"];
 
   const TILES = [
-    { id: 0, name: "BAŞLANGIÇ", short: "BAŞLANGIÇ", type: "go", desc: "Geçerken 20.000 maaş alırsın." },
-    { id: 1, name: "Kasımpaşa", short: "Kasımpaşa", type: "prop", group: "brown", price: 6000, rent: [200, 1000, 3000, 9000, 16000, 25000], houseCost: 5000 },
-    { id: 2, name: "Kamu Fonu", short: "Kamu Fonu", type: "community" },
-    { id: 3, name: "Dolapdere", short: "Dolapdere", type: "prop", group: "brown", price: 6000, rent: [400, 2000, 6000, 18000, 32000, 45000], houseCost: 5000 },
-    { id: 4, name: "Gelir Vergisi", short: "Gelir Vergisi", type: "tax", amount: 20000 },
-    { id: 5, name: "Haydarpaşa Garı", short: "Haydarpaşa", type: "station", group: "station", price: 20000, customIcon: "🚂" },
-    { id: 6, name: "Sultanahmet", short: "Sultanahmet", type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
-    { id: 7, name: "Şans", short: "Şans", type: "chance" },
-    { id: 8, name: "Karaköy", short: "Karaköy", type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
-    { id: 9, name: "Sirkeci", short: "Sirkeci", type: "prop", group: "lightblue", price: 12000, rent: [800, 4000, 10000, 30000, 45000, 60000], houseCost: 5000 },
-    { id: 10, name: "KODES / Ziyaret", short: "KODES", type: "jail", desc: "Ziyaretçiysen sorun yok; mahkumsan çift zar at veya 5.000 kefalet öde." },
-    { id: 11, name: "Beyoğlu", short: "Beyoğlu", type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
-    { id: 12, name: "Elektrik İdaresi", short: "Elektrik", type: "utility", group: "utility", price: 15000 },
-    { id: 13, name: "Beşiktaş", short: "Beşiktaş", type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
-    { id: 14, name: "Taksim", short: "Taksim", type: "prop", group: "pink", price: 16000, rent: [1200, 6000, 18000, 50000, 70000, 90000], houseCost: 10000 },
-    { id: 15, name: "Kadıköy İskelesi", short: "Kadıköy İsk.", type: "station", group: "station", price: 20000, customIcon: "🚢" },
-    { id: 16, name: "Harbiye", short: "Harbiye", type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
-    { id: 17, name: "Kamu Fonu", short: "Kamu Fonu", type: "community" },
-    { id: 18, name: "Şişli", short: "Şişli", type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
-    { id: 19, name: "Mecidiyeköy", short: "Mecidiyeköy", type: "prop", group: "orange", price: 20000, rent: [1600, 8000, 22000, 60000, 80000, 100000], houseCost: 10000 },
-    { id: 20, name: "ÜCRETSİZ OTOPARK", short: "OTOPARK", type: "parking", desc: "Güvenli dinlenme alanı." },
-    { id: 21, name: "Bostancı", short: "Bostancı", type: "prop", group: "red", price: 22000, rent: [1800, 9000, 25000, 70000, 87500, 105000], houseCost: 15000 },
-    { id: 22, name: "Şans", short: "Şans", type: "chance" },
-    { id: 23, name: "Erenköy", short: "Erenköy", type: "prop", group: "red", price: 22000, rent: [1800, 9000, 25000, 70000, 87500, 105000], houseCost: 15000 },
-    { id: 24, name: "Caddebostan", short: "Caddebostan", type: "prop", group: "red", price: 24000, rent: [2000, 10000, 30000, 75000, 92500, 110000], houseCost: 15000 },
-    { id: 25, name: "Kabataş İskelesi", short: "Kabataş İsk.", type: "station", group: "station", price: 20000, customIcon: "🚢" },
-    { id: 26, name: "Nişantaşı", short: "Nişantaşı", type: "prop", group: "yellow", price: 26000, rent: [2200, 11000, 33000, 80000, 97500, 115000], houseCost: 15000 },
-    { id: 27, name: "Teşvikiye", short: "Teşvikiye", type: "prop", group: "yellow", price: 26000, rent: [2200, 11000, 33000, 80000, 97500, 115000], houseCost: 15000 },
-    { id: 28, name: "Sular İdaresi", short: "Sular İd.", type: "utility", group: "utility", price: 15000 },
-    { id: 29, name: "Maçka", short: "Maçka", type: "prop", group: "yellow", price: 28000, rent: [2400, 12000, 36000, 85000, 102500, 120000], houseCost: 15000 },
-    { id: 30, name: "KODESE GİR", short: "KODESE GİR", type: "gotojail", desc: "Doğrudan Kodes'e gönderilirsin!" },
-    { id: 31, name: "Levent", short: "Levent", type: "prop", group: "green", price: 30000, rent: [2600, 13000, 39000, 90000, 110000, 127500], houseCost: 20000 },
-    { id: 32, name: "Etiler", short: "Etiler", type: "prop", group: "green", price: 30000, rent: [2600, 13000, 39000, 90000, 110000, 127500], houseCost: 20000 },
-    { id: 33, name: "Kamu Fonu", short: "Kamu Fonu", type: "community" },
-    { id: 34, name: "Bebek", short: "Bebek", type: "prop", group: "green", price: 32000, rent: [2800, 15000, 45000, 100000, 120000, 140000], houseCost: 20000 },
-    { id: 35, name: "Karaköy İskelesi", short: "Karaköy İsk.", type: "station", group: "station", price: 20000, customIcon: "🚢" },
-    { id: 36, name: "Şans", short: "Şans", type: "chance" },
-    { id: 37, name: "Yeniköy", short: "Yeniköy", type: "prop", group: "darkblue", price: 35000, rent: [3500, 17500, 50000, 110000, 130000, 150000], houseCost: 20000 },
-    { id: 38, name: "Lüks Vergisi", short: "Lüks Vergisi", type: "tax", amount: 10000 },
-    { id: 39, name: "Tarabya", short: "Tarabya", type: "prop", group: "darkblue", price: 40000, rent: [5000, 20000, 60000, 140000, 170000, 200000], houseCost: 20000 }
+    { id: 0, name: "BAŞLANGIÇ", lines: ["BAŞLANGIÇ"], type: "go", desc: "Geçerken 20.000 maaş alırsın." },
+    { id: 1, name: "Kasımpaşa", lines: ["Kasımpaşa"], type: "prop", group: "brown", price: 6000, rent: [200, 1000, 3000, 9000, 16000, 25000], houseCost: 5000 },
+    { id: 2, name: "Kamu Fonu", lines: ["Kamu Fonu"], type: "community" },
+    { id: 3, name: "Dolapdere", lines: ["Dolapdere"], type: "prop", group: "brown", price: 6000, rent: [400, 2000, 6000, 18000, 32000, 45000], houseCost: 5000 },
+    { id: 4, name: "Gelir Vergisi", lines: ["Gelir Vergisi"], type: "tax", amount: 20000 },
+    { id: 5, name: "Haydarpaşa İskelesi", lines: ["Haydar-", "paşa"], type: "station", group: "station", price: 20000, customIcon: "🚂" },
+    { id: 6, name: "Sultanahmet", lines: ["Sultan-", "ahmet"], type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
+    { id: 7, name: "Şans", lines: ["Şans"], type: "chance" },
+    { id: 8, name: "Karaköy", lines: ["Karaköy"], type: "prop", group: "lightblue", price: 10000, rent: [600, 3000, 9000, 27000, 40000, 55000], houseCost: 5000 },
+    { id: 9, name: "Sirkeci", lines: ["Sirkeci"], type: "prop", group: "lightblue", price: 12000, rent: [800, 4000, 10000, 30000, 45000, 60000], houseCost: 5000 },
+    { id: 10, name: "KODES / Ziyaret", lines: ["KODES"], type: "jail", desc: "Ziyaretçiysen sorun yok; mahkumsan çift zar at veya 5.000 kefalet öde." },
+    { id: 11, name: "Beyoğlu", lines: ["Beyoğlu"], type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
+    { id: 12, name: "Elektrik İdaresi", lines: ["Elektrik", "İdaresi"], type: "utility", group: "utility", price: 15000 },
+    { id: 13, name: "Beşiktaş", lines: ["Beşiktaş"], type: "prop", group: "pink", price: 14000, rent: [1000, 5000, 15000, 45000, 62500, 75000], houseCost: 10000 },
+    { id: 14, name: "Taksim", lines: ["Taksim"], type: "prop", group: "pink", price: 16000, rent: [1200, 6000, 18000, 50000, 70000, 90000], houseCost: 10000 },
+    { id: 15, name: "Kadıköy İskelesi", lines: ["Kadıköy", "İskelesi"], type: "station", group: "station", price: 20000, customIcon: "🚢" },
+    { id: 16, name: "Harbiye", lines: ["Harbiye"], type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
+    { id: 17, name: "Kamu Fonu", lines: ["Kamu Fonu"], type: "community" },
+    { id: 18, name: "Şişli", lines: ["Şişli"], type: "prop", group: "orange", price: 18000, rent: [1400, 7000, 20000, 55000, 75000, 95000], houseCost: 10000 },
+    { id: 19, name: "Mecidiyeköy", lines: ["Mecidiyeköy"], type: "prop", group: "orange", price: 20000, rent: [1600, 8000, 22000, 60000, 80000, 100000], houseCost: 10000 },
+    { id: 20, name: "ÜCRETSİZ OTOPARK", lines: ["OTOPARK"], type: "parking", desc: "Güvenli dinlenme alanı." },
+    { id: 21, name: "Bostancı", lines: ["Bostancı"], type: "prop", group: "red", price: 22000, rent: [1800, 9000, 25000, 70000, 87500, 105000], houseCost: 15000 },
+    { id: 22, name: "Şans", lines: ["Şans"], type: "chance" },
+    { id: 23, name: "Erenköy", lines: ["Erenköy"], type: "prop", group: "red", price: 22000, rent: [1800, 9000, 25000, 70000, 87500, 105000], houseCost: 15000 },
+    { id: 24, name: "Caddebostan", lines: ["Cadde-", "bostan"], type: "prop", group: "red", price: 24000, rent: [2000, 10000, 30000, 75000, 92500, 110000], houseCost: 15000 },
+    { id: 25, name: "Kabataş İskelesi", lines: ["Kabataş", "İskelesi"], type: "station", group: "station", price: 20000, customIcon: "🚢" },
+    { id: 26, name: "Nişantaşı", lines: ["Nişantaşı"], type: "prop", group: "yellow", price: 26000, rent: [2200, 11000, 33000, 80000, 97500, 115000], houseCost: 15000 },
+    { id: 27, name: "Teşvikiye", lines: ["Teşvikiye"], type: "prop", group: "yellow", price: 26000, rent: [2200, 11000, 33000, 80000, 97500, 115000], houseCost: 15000 },
+    { id: 28, name: "Sular İdaresi", lines: ["Sular", "İdaresi"], type: "utility", group: "utility", price: 15000 },
+    { id: 29, name: "Maçka", lines: ["Maçka"], type: "prop", group: "yellow", price: 28000, rent: [2400, 12000, 36000, 85000, 102500, 120000], houseCost: 15000 },
+    { id: 30, name: "KODESE GİR", lines: ["KODESE GİR"], type: "gotojail", desc: "Doğrudan Kodes'e gönderilirsin!" },
+    { id: 31, name: "Levent", lines: ["Levent"], type: "prop", group: "green", price: 30000, rent: [2600, 13000, 39000, 90000, 110000, 127500], houseCost: 20000 },
+    { id: 32, name: "Etiler", lines: ["Etiler"], type: "prop", group: "green", price: 30000, rent: [2600, 13000, 39000, 90000, 110000, 127500], houseCost: 20000 },
+    { id: 33, name: "Kamu Fonu", lines: ["Kamu Fonu"], type: "community" },
+    { id: 34, name: "Bebek", lines: ["Bebek"], type: "prop", group: "green", price: 32000, rent: [2800, 15000, 45000, 100000, 120000, 140000], houseCost: 20000 },
+    { id: 35, name: "Karaköy İskelesi", lines: ["Karaköy", "İskelesi"], type: "station", group: "station", price: 20000, customIcon: "🚢" },
+    { id: 36, name: "Şans", lines: ["Şans"], type: "chance" },
+    { id: 37, name: "Yeniköy", lines: ["Yeniköy"], type: "prop", group: "darkblue", price: 35000, rent: [3500, 17500, 50000, 110000, 130000, 150000], houseCost: 20000 },
+    { id: 38, name: "Lüks Vergisi", lines: ["Lüks Vergisi"], type: "tax", amount: 10000 },
+    { id: 39, name: "Tarabya", lines: ["Tarabya"], type: "prop", group: "darkblue", price: 40000, rent: [5000, 20000, 60000, 140000, 170000, 200000], houseCost: 20000 }
   ];
 
   const CHANCE_CARDS = [
@@ -609,7 +692,6 @@
     { text: "Hisse senedi satışından 12.500 kâr elde ettin.", action: "money", amount: 12500 }
   ];
 
-  // Yerel Durum
   let myId = localStorage.getItem("medipoly_uid") || ("u_" + Math.random().toString(36).slice(2, 9));
   localStorage.setItem("medipoly_uid", myId);
   let selectedPawn = 0;
@@ -617,19 +699,17 @@
   let roomListener = null;
   let roomState = null;
   let renderedPositions = {};
-  let isAnimatingMove = false;
   let botTimer = null;
   let auctionInterval = null;
   let lastShownCardId = null;
+  let lastLogStamp = "";
 
-  // URL davet kodu
   const urlParams = new URLSearchParams(window.location.search);
   const inviteCode = urlParams.get("oda");
   if (inviteCode) {
     document.getElementById("joinCodeInput").value = inviteCode.toUpperCase();
   }
 
-  // Demir Parmaklık SVG (Kodes için)
   const JAIL_BARS_SVG = `
     <svg viewBox="0 0 36 36" class="w-6 h-6 sm:w-7 sm:h-7 mx-auto text-slate-800" fill="none" stroke="currentColor" stroke-width="3">
       <rect x="3" y="3" width="30" height="30" rx="3" stroke="#1e293b" fill="#cbd5e1"/>
@@ -640,7 +720,6 @@
     </svg>
   `;
 
-  // Lobi Piyon Seçici
   const pawnSelector = document.getElementById("pawnSelector");
   PAWNS.forEach((p, idx) => {
     const btn = document.createElement("button");
@@ -656,7 +735,7 @@
     pawnSelector.appendChild(btn);
   });
 
-  // Tahtayı Oluştur
+  // Tahtayı Oluştur (Alt/Üst sağ üste çapraz yazılar + Sol/Sağ tam sığan dikey yerleşim)
   function buildBoard() {
     const grid = document.getElementById("boardGrid");
     TILES.forEach((tile) => {
@@ -689,23 +768,25 @@
         const barColor = tile.group ? GROUP_COLORS[tile.group] : null;
         const priceTxt = tile.price ? `${tile.price / 1000} Bin` : (tile.amount ? `-${tile.amount / 1000} Bin` : "");
         const iconTxt = tile.customIcon ? tile.customIcon : (tile.type === "chance" ? "❓" : tile.type === "community" ? "📦" : tile.type === "utility" ? (tile.id === 12 ? "💡" : "🚰") : "");
-        const iconSizeClass = tile.customIcon ? "text-base sm:text-xl leading-none" : "text-xs sm:text-sm leading-none";
+        const formattedLines = (tile.lines || [tile.name]).join("<br>");
 
         let contentHTML = "";
         if (isTop || isBottom) {
           contentHTML = `
             <div class="vertical-text-wrap">
-              ${iconTxt ? `<div class="${iconSizeClass} mb-0.5">${iconTxt}</div>` : ""}
-              <div class="cell-name-vertical">${tile.short}</div>
-              ${priceTxt ? `<div class="cell-price mt-0.5">${priceTxt}</div>` : ""}
+              ${iconTxt ? `<div class="text-[10px] sm:text-xs leading-none">${iconTxt}</div>` : ""}
+              <div class="diag-title-box">
+                <div class="cell-name-diagonal">${formattedLines}</div>
+              </div>
+              ${priceTxt ? `<div class="cell-price">${priceTxt}</div>` : ""}
             </div>
           `;
         } else {
           contentHTML = `
-            <div class="flex flex-col items-center justify-center flex-1 overflow-hidden px-0.5">
-              ${iconTxt ? `<div class="${iconSizeClass} mb-0.5">${iconTxt}</div>` : ""}
-              <div class="cell-name-side">${tile.short}</div>
-              ${priceTxt ? `<div class="cell-price mt-0.5">${priceTxt}</div>` : ""}
+            <div class="side-content-wrap">
+              ${iconTxt ? `<div class="side-icon">${iconTxt}</div>` : ""}
+              <div class="cell-name-side">${formattedLines}</div>
+              ${priceTxt ? `<div class="cell-price">${priceTxt}</div>` : ""}
             </div>
           `;
         }
@@ -736,15 +817,14 @@
 
   buildBoard();
 
-  // Log Ekleme Yardımcıları
   function pushLogs(existingLogs, newLines) {
     const arr = Array.isArray(existingLogs) ? [...existingLogs] : [];
     const lines = Array.isArray(newLines) ? newLines : [newLines];
     lines.filter(Boolean).reverse().forEach(l => arr.unshift(l));
-    return arr.slice(0, 40);
+    return arr.slice(0, 45);
   }
 
-  // Oda Kurma
+  // --- ODA OLUŞTURMA & KATILMA ---
   document.getElementById("createRoomBtn").onclick = async () => {
     const name = document.getElementById("playerNameInput").value.trim() || "Oyuncu 1";
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -769,6 +849,7 @@
           jailCards: 0,
           bankrupt: false,
           isBot: false,
+          online: true,
           order: 0
         }
       },
@@ -784,7 +865,6 @@
     }
   };
 
-  // Odaya Katılma (Seçili ikonu otomatik boş olanla değiştirir)
   document.getElementById("joinRoomBtn").onclick = async () => {
     const code = document.getElementById("joinCodeInput").value.trim().toUpperCase();
     const name = document.getElementById("playerNameInput").value.trim() || "Misafir";
@@ -819,6 +899,7 @@
             jailCards: 0,
             bankrupt: false,
             isBot: false,
+            online: true,
             order: list.length
           },
           logs: pushLogs(data.logs, `${name} odaya katıldı.`)
@@ -835,16 +916,36 @@
     document.getElementById("headerRoomBadge").textContent = "Oda: " + code;
     document.getElementById("headerRoomBadge").classList.remove("hidden");
 
+    // Bağlantı takibi ve otomatik Host Devri hazırlığı
+    const myOnlineRef = ref(db, `rooms/${code}/players/${myId}/online`);
+    set(myOnlineRef, true);
+    onDisconnect(myOnlineRef).set(false);
+
     if (roomListener) off(roomListener);
     const rRef = ref(db, `rooms/${code}`);
     roomListener = onValue(rRef, (snap) => {
       if (!snap.exists()) return;
       roomState = snap.val();
+      checkHostMigration();
       renderState();
     });
   }
 
-  // Davet Linki Paylaş
+  // Oda kurucusu (Host) çevrimdışı kalırsa yetkiyi sıradaki aktif gerçek oyuncuya devret
+  async function checkHostMigration() {
+    if (!roomState || !roomState.players) return;
+    const host = roomState.players[roomState.hostId];
+    if (host && host.online === false) {
+      const candidates = getOrderedPlayers().filter(p => !p.isBot && !p.bankrupt && p.online !== false);
+      if (candidates.length > 0 && candidates[0].id === myId) {
+        await update(ref(db, `rooms/${currentRoom}`), {
+          hostId: myId,
+          logs: pushLogs(roomState.logs, `👑 Oda yöneticiliği ${candidates[0].name} oyuncusuna devredildi.`)
+        });
+      }
+    }
+  }
+
   document.getElementById("shareInviteBtn").onclick = async () => {
     const baseUrl = window.location.href.split("?")[0];
     const inviteUrl = `${baseUrl}?oda=${currentRoom}`;
@@ -857,7 +958,6 @@
     }
   };
 
-  // Bot Ekleme
   document.getElementById("addBotBtn").onclick = async () => {
     if (!roomState || roomState.hostId !== myId) return alert("Sadece oda kurucusu bot ekleyebilir.");
     const list = Object.values(roomState.players || {});
@@ -880,6 +980,7 @@
         jailCards: 0,
         bankrupt: false,
         isBot: true,
+        online: true,
         order: list.length
       },
       logs: pushLogs(roomState.logs, `🤖 Bot ${botNum} masaya eklendi.`)
@@ -894,6 +995,7 @@
     if (!roomState || roomState.hostId !== myId) return alert("Oyunu sadece oda kurucusu başlatabilir.");
     const list = getOrderedPlayers();
     if (list.length < 2) return alert("Oyunu başlatmak için en az 2 oyuncu olmalı.");
+    playSfx("coin");
     await update(ref(db, `rooms/${currentRoom}`), {
       status: "playing",
       turnIndex: 0,
@@ -907,12 +1009,10 @@
     return Object.values(roomState.players).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }
 
-  // Ana Ekran Render
   function renderState() {
     if (!roomState) return;
     const players = getOrderedPlayers();
 
-    // Bekleme Odası
     if (roomState.status === "waiting") {
       document.getElementById("lobbyScreen").classList.add("hidden");
       document.getElementById("gameScreen").classList.add("hidden");
@@ -921,7 +1021,6 @@
       document.getElementById("waitRoomCode").textContent = currentRoom;
       document.getElementById("waitPlayerCount").textContent = players.length;
 
-      // Seçilen ikon başka biri tarafından seçilemesin
       const waitPawnEl = document.getElementById("waitPawnSelector");
       waitPawnEl.innerHTML = "";
       const myPlayer = roomState.players?.[myId];
@@ -961,7 +1060,6 @@
       return;
     }
 
-    // Oyun Ekranı
     document.getElementById("lobbyScreen").classList.add("hidden");
     document.getElementById("waitingScreen").classList.add("hidden");
     document.getElementById("gameScreen").classList.remove("hidden");
@@ -969,7 +1067,6 @@
     const activePlayer = players[roomState.turnIndex % players.length];
     const isMyTurn = activePlayer && activePlayer.id === myId && !activePlayer.bankrupt;
 
-    // Üst Oyuncu Kartları (Kodes kartı ikonu dahil)
     const strip = document.getElementById("playersStrip");
     strip.innerHTML = "";
     players.forEach((p, idx) => {
@@ -986,14 +1083,13 @@
           <span class="text-[11px] font-extrabold text-white truncate max-w-[68px]">${p.name}</span>
         </div>
         <div class="flex items-center gap-1.5 mt-0.5">
-          <span class="text-xs font-black text-emerald-400">${p.money.toLocaleString("tr-TR")}</span>
+          <span class="text-xs font-black ${p.money < 0 ? 'text-red-400 animate-pulse' : 'text-emerald-400'}">${p.money.toLocaleString("tr-TR")}</span>
           ${(p.jailCards || 0) > 0 ? `<span title="Kodes'ten Ücretsiz Çıkış Kartı" class="text-xs bg-purple-700 px-1 rounded">🎟️${p.jailCards}</span>` : ""}
         </div>
       `;
       strip.appendChild(card);
     });
 
-    // Zar ve Satır Satır Bilgi Alanı
     const dice = roomState.dice || [1, 1];
     document.getElementById("die1").textContent = dice[0];
     document.getElementById("die2").textContent = dice[1];
@@ -1002,33 +1098,27 @@
     const recentLogs = (roomState.logs || []).slice(0, 4);
     centerLogEl.innerHTML = recentLogs.map(line => `<div>• ${line}</div>`).join("");
 
-    // Kart Vurgusu
+    // Yeni log geldiğinde ilgili ses efektini çal
+    const latestLog = recentLogs[0] || "";
+    if (latestLog && latestLog !== lastLogStamp) {
+      lastLogStamp = latestLog;
+      if (latestLog.includes("satın aldı") || latestLog.includes("+20.000") || latestLog.includes("onaylandı")) playSfx("coin");
+      else if (latestLog.includes("ödedi") || latestLog.includes("Kodes'e girdi") || latestLog.includes("iflas")) playSfx("pay");
+      else if (latestLog.includes("inşa etti")) playSfx("build");
+    }
+
     const currentTile = activePlayer ? TILES[activePlayer.pos] : null;
     document.getElementById("deckChance").classList.toggle("deck-pulse", currentTile?.type === "chance");
     document.getElementById("deckCommunity").classList.toggle("deck-pulse", currentTile?.type === "community");
 
-    // Tapu Sahiplik Şeritleri
     renderBoardOwnership(players);
-
-    // Piyon Pozisyonları (Renk çizgisi üzerine hizalı)
     animateTokens(players);
-
-    // Aksiyon Butonları
     renderActionButtons(activePlayer, isMyTurn);
-
-    // Alt Kısımda Açık Tapu Senetleri
     renderMyDeedsSection();
-
-    // Herkese Açık Çekilen Kart Penceresi
     handleSharedCardPopup();
-
-    // Canlı Açık Artırma Kontrolü
     handleAuctionOverlay(players);
+    handleIncomingTrade();
 
-    // Gelen Takas Teklifi Kontrolü
-    handleIncomingTrade(players);
-
-    // Bot Turu Otomasyonu (Sadece Host çalıştırır, phase değişimine göre tek sefer tetiklenir)
     clearTimeout(botTimer);
     if (
       roomState.hostId === myId &&
@@ -1042,7 +1132,6 @@
     }
   }
 
-  // Genişletilmiş Sahiplik Şeritleri
   function renderBoardOwnership(players) {
     const props = roomState.properties || {};
     TILES.forEach(tile => {
@@ -1088,11 +1177,10 @@
     });
   }
 
-  // Piyonları Arsa Renk Çizgisinin Üzerine Hizalama
   function getPawnTargetPercent(tileId) {
     const { row, col } = getGridCoords(tileId);
-    const weights = [1.65,1,1,1,1,1,1,1,1,1,1.65];
-    const total = 12.3;
+    const weights = [2.05,1,1,1,1,1,1,1,1,1,2.05];
+    const total = 13.1;
 
     let xStart = 0;
     for (let c = 0; c < col - 1; c++) xStart += weights[c];
@@ -1102,19 +1190,14 @@
     for (let r = 0; r < row - 1; r++) yStart += weights[r];
     let yCenter = yStart + weights[row - 1] / 2;
 
-    // Renk şeridi üzerine hizalama (yazıları kapatmaması için)
     if (tileId > 0 && tileId < 10) {
-      // Alt sıra -> üstteki renk şeridine
-      yCenter = yStart + weights[row - 1] * 0.14;
+      yCenter = yStart + weights[row - 1] * 0.11;
     } else if (tileId > 20 && tileId < 30) {
-      // Üst sıra -> alttaki renk şeridine
-      yCenter = yStart + weights[row - 1] * 0.86;
+      yCenter = yStart + weights[row - 1] * 0.89;
     } else if (tileId > 10 && tileId < 20) {
-      // Sol sıra -> sağdaki renk şeridine
-      xCenter = xStart + weights[col - 1] * 0.86;
+      xCenter = xStart + weights[col - 1] * 0.90;
     } else if (tileId > 30 && tileId < 40) {
-      // Sağ sıra -> soldaki renk şeridine
-      xCenter = xStart + weights[col - 1] * 0.14;
+      xCenter = xStart + weights[col - 1] * 0.10;
     }
 
     return { x: (xCenter / total) * 100, y: (yCenter / total) * 100 };
@@ -1142,8 +1225,8 @@
       const prevPos = renderedPositions[p.id];
       const targetPos = p.pos;
       const isVertSide = (targetPos > 10 && targetPos < 20) || (targetPos > 30 && targetPos < 40);
-      const offsetX = isVertSide ? 0 : ((idx % 3) - 1) * 1.8;
-      const offsetY = isVertSide ? ((idx % 3) - 1) * 1.8 : 0;
+      const offsetX = isVertSide ? 0 : ((idx % 3) - 1) * 1.7;
+      const offsetY = isVertSide ? ((idx % 3) - 1) * 1.7 : 0;
 
       if (prevPos === undefined || prevPos === targetPos) {
         const c = getPawnTargetPercent(targetPos);
@@ -1151,7 +1234,6 @@
         el.style.top = (c.y + offsetY) + "%";
         renderedPositions[p.id] = targetPos;
       } else {
-        isAnimatingMove = true;
         let stepPos = prevPos;
         const stepInterval = setInterval(() => {
           stepPos = (stepPos + 1) % 40;
@@ -1161,18 +1243,17 @@
           el.classList.remove("token-hop");
           void el.offsetWidth;
           el.classList.add("token-hop");
+          playSfx("step");
 
           if (stepPos === targetPos) {
             clearInterval(stepInterval);
             renderedPositions[p.id] = targetPos;
-            isAnimatingMove = false;
           }
-        }, 150);
+        }, 145);
       }
     });
   }
 
-  // Aksiyon Butonları
   function renderActionButtons(activePlayer, isMyTurn) {
     const container = document.getElementById("primaryActions");
     container.innerHTML = "";
@@ -1186,6 +1267,15 @@
     const phase = roomState.phase || "roll";
     const tile = TILES[activePlayer.pos];
     const props = roomState.properties || {};
+
+    if (phase === "debt") {
+      if (activePlayer.money >= 0) {
+        container.appendChild(createBtn("✅ Borç Kapatıldı — Devam Et", "bg-emerald-600 px-6 shadow-lg", () => resolveDebtPaid(activePlayer)));
+      } else {
+        container.innerHTML = `<div class="w-full text-center text-xs font-black text-red-400 bg-red-950/70 border border-red-700 py-2 px-3 rounded-xl">⚠️ Bakiyen ekside (${activePlayer.money.toLocaleString("tr-TR")})! Aşağıdaki tapulardan ipotek et/ev sat veya iflas et.</div>`;
+      }
+      return;
+    }
 
     if (phase === "roll") {
       if (activePlayer.inJail) {
@@ -1217,8 +1307,8 @@
     return b;
   }
 
-  // Zar Atma Mantığı
   async function handleRollDice(player) {
+    playSfx("dice");
     document.getElementById("die1").classList.add("dice-rolling");
     document.getElementById("die2").classList.add("dice-rolling");
 
@@ -1232,7 +1322,6 @@
     const sum = d1 + d2;
     let doublesCount = isDouble ? (roomState.doublesCount || 0) + 1 : 0;
 
-    // Kodesteyse (Zar göstergeleri her durumda güncellenir!)
     if (player.inJail) {
       if (isDouble) {
         await movePlayerAndResolve(player, sum, [d1, d2], false, 0, true, [`${player.name} [${d1}+${d2}] çift attı ve Kodes'ten çıktı!`]);
@@ -1262,7 +1351,6 @@
       return;
     }
 
-    // Üst üste 3. çift zar -> Kodes
     if (doublesCount >= 3) {
       await update(ref(db, `rooms/${currentRoom}`), {
         dice: [d1, d2],
@@ -1277,7 +1365,6 @@
     await movePlayerAndResolve(player, sum, [d1, d2], isDouble, doublesCount, false, []);
   }
 
-  // Oyuncuyu İlerlet ve Geldiği Kareyi Çözümle (Kart yönlendirmeleri dahil tam zincir)
   async function movePlayerAndResolve(player, steps, diceArr, isDouble, doublesCount, freedFromJail, extraLogs = []) {
     let newPos = (player.pos + steps) % 40;
     let passedGo = (player.pos + steps) >= 40;
@@ -1300,7 +1387,6 @@
     await resolveLandingTile(player, newPos, newMoney, steps, isDouble, stepLogs, updates);
   }
 
-  // Kare Çözümleyici (Hem normal zar hem de Şans/Kamu kartı hareketleri buradan geçer)
   async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, isDouble, stepLogs, updates) {
     let pos = targetPos;
     let money = currentMoney;
@@ -1310,7 +1396,6 @@
     updates[`players/${player.id}/pos`] = pos;
     updates[`players/${player.id}/money`] = money;
 
-    // Şans veya Kamu Kartı Çekme
     if (tile.type === "chance" || tile.type === "community") {
       const deck = tile.type === "chance" ? CHANCE_CARDS : COMMUNITY_CARDS;
       const card = deck[Math.floor(Math.random() * deck.length)];
@@ -1342,12 +1427,10 @@
           money += 20000;
           stepLogs.push(`${player.name} Başlangıç noktasından geçti (+20.000).`);
         }
-        // Hedef kareye git ve o karenin kurallarını (satın alma, kira, vergi vb.) çalıştır!
         await resolveLandingTile(player, card.target, money, diceSteps, isDouble, stepLogs, updates);
         return;
       } else if (card.action === "back") {
         const backPos = (pos - card.steps + 40) % 40;
-        // Geri gidilen karenin kurallarını (ör. Gelir Vergisi -20.000) çalıştır!
         await resolveLandingTile(player, backPos, money, diceSteps, isDouble, stepLogs, updates);
         return;
       }
@@ -1389,10 +1472,20 @@
       stepLogs.push(`${player.name}, ${tile.name} karesine geldi.`);
     }
 
-    // Bakiye eksiye düştüyse otomatik iflas
+    // Nakit eksiye düştüyse: ipotek/ev satma imkanı varsa 'debt' fazına geç, yoksa iflas ettir
     if (money < 0) {
-      await handlePlayerBankruptcy(player, stepLogs, updates);
-      return;
+      const canRaiseCash = hasLiquidatableAssets(player.id, props);
+      if (canRaiseCash && !player.isBot) {
+        stepLogs.push(`⚠️ ${player.name} bakiyesi eksiye düştü! Borcunu kapatmak için mülk ipotek etmeli veya ev satmalı.`);
+        updates["phase"] = "debt";
+        updates["canRollAgain"] = isDouble;
+        updates["logs"] = pushLogs(roomState.logs, stepLogs);
+        await update(ref(db, `rooms/${currentRoom}`), updates);
+        return;
+      } else {
+        await handlePlayerBankruptcy(player, stepLogs, updates);
+        return;
+      }
     }
 
     if (isDouble) {
@@ -1405,6 +1498,26 @@
       updates["logs"] = pushLogs(roomState.logs, stepLogs);
       await update(ref(db, `rooms/${currentRoom}`), updates);
       await advanceTurn([]);
+    }
+  }
+
+  function hasLiquidatableAssets(playerId, allProps) {
+    return Object.keys(allProps).some(tid => {
+      const p = allProps[tid];
+      return p && p.owner === playerId && (!p.mortgaged || (p.houses || 0) > 0);
+    });
+  }
+
+  async function resolveDebtPaid(player) {
+    if (player.money < 0) return;
+    if (roomState.canRollAgain && !player.inJail) {
+      await update(ref(db, `rooms/${currentRoom}`), {
+        phase: "roll",
+        canRollAgain: false,
+        logs: pushLogs(roomState.logs, `${player.name} borcunu kapattı ve çift zar hakkıyla devam ediyor.`)
+      });
+    } else {
+      await advanceTurn([`${player.name} borcunu kapattı.`]);
     }
   }
 
@@ -1426,9 +1539,30 @@
     return 0;
   }
 
-  function ownsFullGroup(ownerId, group, allProps) {
+  // Tam set kontrolü: Gruptaki tüm tapular oyuncuda olmalı ve hiçbiri ipotekli olmamalı
+  function ownsFullGroup(ownerId, group, allProps, requireUnmortgaged = false) {
     const groupTiles = TILES.filter(t => t.group === group);
-    return groupTiles.length > 0 && groupTiles.every(t => allProps[t.id]?.owner === ownerId);
+    return groupTiles.length > 0 && groupTiles.every(t => {
+      const p = allProps[t.id];
+      if (!p || p.owner !== ownerId) return false;
+      if (requireUnmortgaged && p.mortgaged) return false;
+      return true;
+    });
+  }
+
+  // Eşit Ev İnşası Kuralı (Even Building Rule)
+  function canBuildEvenly(tile, allProps) {
+    const groupTiles = TILES.filter(t => t.group === tile.group);
+    const currentH = allProps[tile.id]?.houses || 0;
+    const minH = Math.min(...groupTiles.map(t => allProps[t.id]?.houses || 0));
+    return currentH === minH && currentH < 5;
+  }
+
+  function canSellEvenly(tile, allProps) {
+    const groupTiles = TILES.filter(t => t.group === tile.group);
+    const currentH = allProps[tile.id]?.houses || 0;
+    const maxH = Math.max(...groupTiles.map(t => allProps[t.id]?.houses || 0));
+    return currentH > 0 && currentH === maxH;
   }
 
   async function buyProperty(player, tile) {
@@ -1454,8 +1588,9 @@
     }
   }
 
-  // CANLI AÇIK ARTIRMA SİSTEMİ
+  // --- CANLI AÇIK ARTIRMA (TRANSACTION GÜVENLİKLİ) ---
   async function startAuction(tile) {
+    playSfx("alert");
     const auctionData = {
       tileId: tile.id,
       tileName: tile.name,
@@ -1495,12 +1630,20 @@
     if (me && !me.bankrupt && me.money >= nextBid) {
       actionArea.innerHTML = `<button id="placeBidBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black py-3 rounded-xl text-sm shadow-lg">+1.000 Artır (${nextBid.toLocaleString("tr-TR")} Teklif Ver)</button>`;
       document.getElementById("placeBidBtn").onclick = async () => {
-        await update(ref(db, `rooms/${currentRoom}/auction`), {
-          currentBid: nextBid,
-          hasBid: true,
-          leaderId: myId,
-          leaderName: me.name,
-          endsAt: Date.now() + 10000
+        playSfx("coin");
+        const aucRef = ref(db, `rooms/${currentRoom}/auction`);
+        await runTransaction(aucRef, (current) => {
+          if (!current) return current;
+          const expectedNext = current.hasBid ? current.currentBid + 1000 : current.currentBid;
+          if (me.money < expectedNext) return;
+          return {
+            ...current,
+            currentBid: expectedNext,
+            hasBid: true,
+            leaderId: myId,
+            leaderName: me.name,
+            endsAt: Date.now() + 10000
+          };
         });
       };
     } else {
@@ -1510,25 +1653,31 @@
     modal.classList.remove("hidden");
 
     auctionInterval = setInterval(async () => {
-      const rem = Math.max(0, Math.ceil((auc.endsAt - Date.now()) / 1000));
+      const latestAuc = roomState?.auction;
+      if (!latestAuc) return;
+      const rem = Math.max(0, Math.ceil((latestAuc.endsAt - Date.now()) / 1000));
       document.getElementById("auctionTimerText").textContent = `${rem} sn`;
 
-      // Bot teklif mantığı (Host yönetir)
       if (roomState.hostId === myId && rem === 7) {
-        const eligibleBots = players.filter(p => p.isBot && !p.bankrupt && p.id !== auc.leaderId && p.money >= nextBid + 25000 && nextBid <= tile.price * 1.25);
+        const botNextBid = latestAuc.hasBid ? latestAuc.currentBid + 1000 : latestAuc.currentBid;
+        const eligibleBots = players.filter(p => p.isBot && !p.bankrupt && p.id !== latestAuc.leaderId && p.money >= botNextBid + 25000 && botNextBid <= tile.price * 1.25);
         if (eligibleBots.length > 0 && Math.random() < 0.55) {
           const b = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
-          await update(ref(db, `rooms/${currentRoom}/auction`), {
-            currentBid: nextBid,
-            hasBid: true,
-            leaderId: b.id,
-            leaderName: b.name,
-            endsAt: Date.now() + 10000
+          await runTransaction(ref(db, `rooms/${currentRoom}/auction`), (curr) => {
+            if (!curr || curr.leaderId === b.id) return curr;
+            const nb = curr.hasBid ? curr.currentBid + 1000 : curr.currentBid;
+            return {
+              ...curr,
+              currentBid: nb,
+              hasBid: true,
+              leaderId: b.id,
+              leaderName: b.name,
+              endsAt: Date.now() + 10000
+            };
           });
         }
       }
 
-      // Süre 0 olduğunda Host açık artırmayı sonuçlandırır
       if (rem <= 0 && roomState.hostId === myId && roomState.phase === "auction") {
         clearInterval(auctionInterval);
         await finalizeAuction();
@@ -1558,9 +1707,9 @@
     await finishDecision(activePlayer);
   }
 
-  // Kodes Kefalet & Kart
   async function payJailBail(player) {
     if (player.money < 5000) return alert("Yeterli bakiyen yok!");
+    playSfx("pay");
     await update(ref(db, `rooms/${currentRoom}`), {
       [`players/${player.id}/money`]: player.money - 5000,
       [`players/${player.id}/inJail`]: false,
@@ -1571,6 +1720,7 @@
 
   async function useJailCard(player) {
     if ((player.jailCards || 0) <= 0) return;
+    playSfx("coin");
     await update(ref(db, `rooms/${currentRoom}`), {
       [`players/${player.id}/jailCards`]: player.jailCards - 1,
       [`players/${player.id}/inJail`]: false,
@@ -1579,7 +1729,6 @@
     });
   }
 
-  // İFLAS ETME & BANKAYA DEVİR
   document.getElementById("bankruptBtn").onclick = async () => {
     const me = roomState?.players?.[myId];
     if (!me || me.bankrupt) return;
@@ -1594,7 +1743,6 @@
     updates[`players/${player.id}/bankrupt`] = true;
     updates[`players/${player.id}/money`] = 0;
 
-    // Sahip olduğu tüm arsaları bankaya devret
     Object.keys(props).forEach(tid => {
       if (props[tid]?.owner === player.id) {
         updates[`properties/${tid}`] = null;
@@ -1639,7 +1787,6 @@
     });
   }
 
-  // BOT YAPAY ZEKA TURU (Sorunsuz Tur Tamamlama)
   async function runBotTurn(bot) {
     const phase = roomState.phase || "roll";
     const props = roomState.properties || {};
@@ -1655,11 +1802,10 @@
           return;
         }
       }
-      // Tam renk seti varsa ev diker
-      const ownedGroupTiles = TILES.filter(t => t.type === "prop" && props[t.id]?.owner === bot.id && ownsFullGroup(bot.id, t.group, props));
+      const ownedGroupTiles = TILES.filter(t => t.type === "prop" && props[t.id]?.owner === bot.id && ownsFullGroup(bot.id, t.group, props, true));
       for (const t of ownedGroupTiles) {
         const h = props[t.id].houses || 0;
-        if (h < 5 && bot.money > t.houseCost + 35000) {
+        if (canBuildEvenly(t, props) && bot.money > t.houseCost + 35000) {
           await update(ref(db, `rooms/${currentRoom}`), {
             [`players/${bot.id}/money`]: bot.money - t.houseCost,
             [`properties/${t.id}/houses`]: h + 1,
@@ -1682,11 +1828,11 @@
     }
   }
 
-  // HERKESE AÇIK ÇEKİLEN KART PENCERESİ
   function handleSharedCardPopup() {
     const lc = roomState.lastCard;
     if (!lc || lc.id === lastShownCardId) return;
     lastShownCardId = lc.id;
+    playSfx("alert");
     document.getElementById("cardModalDrawer").textContent = `${lc.drawer} kart çekti:`;
     document.getElementById("cardModalType").textContent = lc.title;
     document.getElementById("cardModalText").textContent = lc.text;
@@ -1697,7 +1843,6 @@
     document.getElementById("cardModal").classList.add("hidden");
   };
 
-  // SAYFA ALTI: SAHİP OLUNAN TAPU SENETLERİ (MONOPOLY KARTI GÖRÜNÜMÜ)
   function renderMyDeedsSection() {
     const grid = document.getElementById("myDeedsGrid");
     const badge = document.getElementById("myPropCountBadge");
@@ -1718,7 +1863,11 @@
 
     myTiles.forEach(t => {
       const pd = props[t.id];
-      const fullSet = t.type === "prop" && ownsFullGroup(myId, t.group, props);
+      const fullSetUnmortgaged = t.type === "prop" && ownsFullGroup(myId, t.group, props, true);
+      const canBuild = fullSetUnmortgaged && !pd.mortgaged && canBuildEvenly(t, props);
+      const canSell = t.type === "prop" && canSellEvenly(t, props);
+      const groupHasNoHouses = t.type !== "prop" || TILES.filter(gt => gt.group === t.group).every(gt => (props[gt.id]?.houses || 0) === 0);
+
       const headerBg = GROUP_COLORS[t.group] || "#334155";
       const hCount = pd.houses || 0;
 
@@ -1763,9 +1912,10 @@
             ${pd.mortgaged ? `<div class="text-center font-black text-red-600 pt-0.5">⚠️ İPOTEKLİ</div>` : ""}
           </div>
         </div>
-        <div class="p-1.5 bg-slate-100 border-t border-slate-300 flex gap-1">
-          ${fullSet && !pd.mortgaged && hCount < 5 ? `<button class="deed-build flex-1 bg-emerald-600 text-white font-black py-1 rounded text-[10px]">+Ev (${t.houseCost/1000}B)</button>` : ""}
-          ${hCount === 0 ? `<button class="deed-mort flex-1 bg-amber-600 text-white font-black py-1 rounded text-[10px]">${pd.mortgaged ? "İpotek Çöz" : "İpotek Et"}</button>` : ""}
+        <div class="p-1.5 bg-slate-100 border-t border-slate-300 flex flex-wrap gap-1">
+          ${canBuild ? `<button class="deed-build flex-1 bg-emerald-600 text-white font-black py-1 rounded text-[10px]">+Ev (${t.houseCost/1000} Bin)</button>` : ""}
+          ${canSell ? `<button class="deed-sell flex-1 bg-rose-600 text-white font-black py-1 rounded text-[10px]">Ev Sat (+${(t.houseCost/2)/1000} Bin)</button>` : ""}
+          ${groupHasNoHouses ? `<button class="deed-mort flex-1 bg-amber-600 text-white font-black py-1 rounded text-[10px]">${pd.mortgaged ? "İpotek Çöz" : "İpotek Et"}</button>` : ""}
         </div>
       `;
 
@@ -1781,11 +1931,25 @@
         };
       }
 
+      const sellBtn = card.querySelector(".deed-sell");
+      if (sellBtn) {
+        sellBtn.onclick = async () => {
+          const refund = t.houseCost / 2;
+          playSfx("coin");
+          await update(ref(db, `rooms/${currentRoom}`), {
+            [`players/${myId}/money`]: me.money + refund,
+            [`properties/${t.id}/houses`]: hCount - 1,
+            logs: pushLogs(roomState.logs, `${me.name}, ${t.name} üzerindeki yapıyı sattı (+${refund.toLocaleString("tr-TR")}).`)
+          });
+        };
+      }
+
       const mortBtn = card.querySelector(".deed-mort");
       if (mortBtn) {
         mortBtn.onclick = async () => {
           const val = t.price / 2;
           if (!pd.mortgaged) {
+            playSfx("coin");
             await update(ref(db, `rooms/${currentRoom}`), {
               [`players/${myId}/money`]: me.money + val,
               [`properties/${t.id}/mortgaged`]: true,
@@ -1794,6 +1958,7 @@
           } else {
             const redeem = Math.round(val * 1.1);
             if (me.money < redeem) return alert("İpotek çözmek için bakiye yetersiz!");
+            playSfx("pay");
             await update(ref(db, `rooms/${currentRoom}`), {
               [`players/${myId}/money`]: me.money - redeem,
               [`properties/${t.id}/mortgaged`]: false,
@@ -1807,7 +1972,7 @@
     });
   }
 
-  // ONAYLI TAKAS SİSTEMİ
+  // --- TAKAS ---
   document.getElementById("openTradeBtn").onclick = () => {
     const body = document.getElementById("tradeModalBody");
     const players = getOrderedPlayers().filter(p => p.id !== myId && !p.bankrupt);
@@ -1878,7 +2043,6 @@
         wantCash
       };
 
-      // Hedef Botsa anında değerlendirir; gerçek oyuncuysa onay ekranı gider
       if (target.isBot) {
         const giveVal = giveCash + (givePropId ? TILES[givePropId].price : 0);
         const wantVal = wantCash + (wantPropId ? TILES[wantPropId].price : 0);
@@ -1956,7 +2120,6 @@
     await update(ref(db, `rooms/${currentRoom}`), updates);
   }
 
-  // Tapu Detay Modalı
   function showTileDetails(tile) {
     const header = document.getElementById("tileModalHeader");
     const body = document.getElementById("tileModalBody");
@@ -1990,7 +2153,6 @@
     document.getElementById("tileModal").classList.remove("hidden");
   }
 
-  // Tüm Geçmiş Modalı
   document.getElementById("openLogBtn").onclick = () => {
     const list = document.getElementById("logModalList");
     const logs = roomState?.logs || [];
