@@ -1,0 +1,325 @@
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap');
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  font-family: 'Montserrat', sans-serif;
+  background: #0f172a;
+  color: #f8fafc;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  user-select: none;
+}
+
+/* Tahta Düzeni */
+.board-wrapper {
+  width: 100vw;
+  max-width: 680px;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  padding: 4px;
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: 2.05fr repeat(9, 1fr) 2.05fr;
+  grid-template-rows: 2.05fr repeat(9, 1fr) 2.05fr;
+  width: 100%;
+  height: 100%;
+  background: #cde6d0;
+  border: 3px solid #1e293b;
+  border-radius: 8px;
+  position: relative;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+}
+
+.cell {
+  border: 1px solid #334155;
+  background: #e8f5e9;
+  color: #0f172a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  padding: 1px;
+}
+.cell:active { filter: brightness(0.92); }
+
+.color-bar-top { width: 100%; height: 20%; border-bottom: 1.5px solid #334155; flex-shrink: 0; }
+.color-bar-bottom { width: 100%; height: 20%; border-top: 1.5px solid #334155; flex-shrink: 0; }
+.color-bar-left { height: 100%; width: 18%; border-right: 1.5px solid #334155; flex-shrink: 0; }
+.color-bar-right { height: 100%; width: 18%; border-left: 1.5px solid #334155; flex-shrink: 0; }
+.cell-horizontal { flex-direction: row; }
+
+.vertical-text-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  width: 100%;
+  height: 80%;
+  overflow: hidden;
+  padding: 1px 0 2px 0;
+  position: relative;
+}
+
+.diag-title-box {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.cell-name-diagonal {
+  transform: rotate(-34deg);
+  transform-origin: center center;
+  font-size: clamp(5.5px, 1.32vw, 8.4px);
+  font-weight: 800;
+  line-height: 1.02;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: -0.2px;
+}
+
+.side-content-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 1px;
+  gap: 1px;
+}
+
+.cell-name-side {
+  font-size: clamp(5.6px, 1.34vw, 8.5px);
+  font-weight: 800;
+  line-height: 1.0;
+  text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  letter-spacing: -0.2px;
+}
+
+.side-icon {
+  font-size: clamp(9px, 2.2vw, 14px);
+  line-height: 0.95;
+}
+
+.cell-price {
+  font-size: clamp(5.6px, 1.32vw, 8.4px);
+  font-weight: 900;
+  color: #0f172a;
+  line-height: 1.0;
+  white-space: nowrap;
+  background: rgba(255,255,255,0.75);
+  padding: 0 2px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.corner-cell {
+  background: #dcedc8;
+  justify-content: center;
+  padding: 2px;
+}
+
+.corner-title {
+  font-size: clamp(6.8px, 1.65vw, 10px);
+  font-weight: 900;
+  text-align: center;
+  line-height: 1.08;
+}
+
+.owner-strip {
+  position: absolute;
+  z-index: 6;
+  border: 1px solid #ffffff;
+  box-shadow: 0 0 4px rgba(0,0,0,0.85);
+}
+
+.houses-badge, .hotel-badge {
+  position: absolute;
+  font-size: 7.5px;
+  font-weight: 900;
+  background: #15803d;
+  color: #fff;
+  padding: 0 3px;
+  border-radius: 3px;
+  z-index: 8;
+  line-height: 1.15;
+  border: 1px solid #fff;
+}
+.hotel-badge { font-size: 9px; z-index: 9; }
+
+.mortgaged-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.68);
+  color: #fca5a5;
+  font-size: 6.5px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9;
+}
+
+/* Piyonlar */
+.tokens-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.token-pawn {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.9);
+  transform: translate(-50%, -50%);
+  transition: left 0.14s ease-out, top 0.14s ease-out;
+}
+
+@keyframes hopAnim {
+  0% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -95%) scale(1.28); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+.token-hop { animation: hopAnim 0.16s ease-in-out; }
+
+/* Orta Alan */
+.board-center {
+  grid-column: 2 / 11;
+  grid-row: 2 / 11;
+  background: #bfe0c4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px;
+  position: relative;
+  overflow: hidden;
+}
+
+.logo-banner {
+  background: #dc2626;
+  color: #fff;
+  font-weight: 900;
+  font-size: clamp(10px, 2.7vw, 17px);
+  letter-spacing: 1.2px;
+  padding: 2px 8px;
+  border: 2px solid #fff;
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+  transform: rotate(-3deg);
+}
+
+.dice-box {
+  width: clamp(28px, 6.8vw, 42px);
+  height: clamp(28px, 6.8vw, 42px);
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 8px;
+  border: 2px solid #334155;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(14px, 3.8vw, 21px);
+  font-weight: 900;
+  box-shadow: 0 3px 6px rgba(0,0,0,0.3);
+}
+
+@keyframes diceSpin3D {
+  0% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(90deg) scale(1.18); }
+  50% { transform: rotate(180deg) scale(0.95); }
+  75% { transform: rotate(270deg) scale(1.18); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+.dice-rolling { animation: diceSpin3D 0.36s linear infinite; }
+
+.center-log {
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: clamp(7.8px, 1.9vw, 10.5px);
+  font-weight: 700;
+  text-align: left;
+  padding: 4px 7px;
+  border-radius: 8px;
+  width: 96%;
+  max-height: 31%;
+  overflow-y: auto;
+  line-height: 1.25;
+}
+.center-log div {
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+  padding: 2px 0;
+}
+.center-log div:last-child { border-bottom: none; }
+
+.decks-row {
+  display: flex;
+  gap: 6px;
+  width: 96%;
+  justify-content: center;
+}
+
+.deck-card {
+  flex: 1;
+  border-radius: 6px;
+  padding: 3px;
+  text-align: center;
+  font-size: clamp(6.8px, 1.7vw, 9.5px);
+  font-weight: 900;
+  color: #fff;
+  border: 1.5px dashed rgba(255,255,255,0.8);
+  box-shadow: 0 2px 5px rgba(0,0,0,0.25);
+}
+
+.deck-pulse { animation: pulseGlow 0.7s infinite alternate; }
+@keyframes pulseGlow {
+  from { transform: scale(1); box-shadow: 0 0 4px #fff; }
+  to { transform: scale(1.05); box-shadow: 0 0 14px #fde047; }
+}
+
+@keyframes floatTransfer {
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.85); }
+  15% { opacity: 1; transform: translate(-50%, 0px) scale(1.05); }
+  85% { opacity: 1; transform: translate(-50%, -22px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -38px) scale(0.9); }
+}
+.transfer-toast {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  z-index: 40;
+  pointer-events: none;
+  animation: floatTransfer 2.4s ease-out forwards;
+}
+
+.players-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 8px;
+  scrollbar-width: none;
+}
+.players-strip::-webkit-scrollbar { display: none; }
