@@ -380,7 +380,7 @@
 
     <!-- MOD SEÇİM BUTONLARI -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-      <button id="selectSingleModeBtn" class="bg-gradient-to-br from-emerald-600 to-teal-700 hover:brightness-110 active:scale-[0.99] border border-emerald-400/50 rounded-2xl p-4 text-left shadow-lg transition">
+      <button id="selectSingleModeBtn" type="button" class="bg-gradient-to-br from-emerald-600 to-teal-700 hover:brightness-110 active:scale-[0.99] border border-emerald-400/50 rounded-2xl p-4 text-left shadow-lg transition">
         <div class="flex items-center justify-between">
           <span class="text-2xl">🤖</span>
           <span class="text-[10px] font-black bg-black/30 px-2 py-0.5 rounded-full text-emerald-200">ÇEVRİMDIŞI & DURAKLATMALI</span>
@@ -389,7 +389,7 @@
         <div class="text-[11px] text-emerald-100/90 mt-0.5">Yapay zeka botlara karşı oyna, istediğin an duraklat ve devam et.</div>
       </button>
 
-      <button id="selectMultiModeBtn" class="bg-gradient-to-br from-sky-600 to-indigo-700 hover:brightness-110 active:scale-[0.99] border border-sky-400/50 rounded-2xl p-4 text-left shadow-lg transition">
+      <button id="selectMultiModeBtn" type="button" class="bg-gradient-to-br from-sky-600 to-indigo-700 hover:brightness-110 active:scale-[0.99] border border-sky-400/50 rounded-2xl p-4 text-left shadow-lg transition">
         <div class="flex items-center justify-between">
           <span class="text-2xl">🌐</span>
           <span class="text-[10px] font-black bg-black/30 px-2 py-0.5 rounded-full text-sky-200">CANLI ÇOK OYUNCULU</span>
@@ -404,7 +404,7 @@
       <div class="text-[11px] font-bold text-slate-400 mb-1.5">Davet Kodu ile Masaya Katıl (Başlamışsa İzleyici Olarak Gir):</div>
       <div class="flex flex-col sm:flex-row gap-2">
         <input id="joinCodeInput" type="text" inputmode="numeric" maxlength="4" placeholder="4 Rakamlı Oda Kodu (Örn: 4829)" class="min-w-0 w-full bg-slate-900 border border-slate-600 rounded-xl px-3 py-2.5 text-sm font-black uppercase text-center tracking-widest text-white focus:outline-none focus:border-sky-500">
-        <button id="joinRoomBtn" class="w-full sm:w-auto sm:px-6 bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-extrabold py-2.5 rounded-xl text-sm shrink-0 transition">
+        <button id="joinRoomBtn" type="button" class="w-full sm:w-auto sm:px-6 bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-extrabold py-2.5 rounded-xl text-sm shrink-0 transition">
           Masaya Gir
         </button>
       </div>
@@ -432,7 +432,7 @@
         <div class="text-[11px] text-slate-400 font-bold">ÇOK OYUNCULU ODA KODU</div>
         <div id="waitRoomCode" class="text-2xl font-black text-emerald-400 tracking-widest">----</div>
       </div>
-      <button id="shareInviteBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl shadow flex items-center gap-1.5">
+      <button id="shareInviteBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl shadow flex items-center gap-1.5">
         <span>🔗</span> Davet Linki Paylaş
       </button>
     </div>
@@ -508,7 +508,7 @@
     <div>
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-bold text-slate-300">Masadaki Oyuncular (<span id="waitPlayerCount">0</span>/6)</span>
-        <button id="addBotBtn" class="bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold px-2.5 py-1 rounded-lg">
+        <button id="addBotBtn" type="button" class="bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-extrabold px-2.5 py-1 rounded-lg">
           + Bot Ekle
         </button>
       </div>
@@ -516,10 +516,10 @@
     </div>
 
     <div class="flex gap-2 pt-2">
-      <button id="leaveRoomBtn" class="w-1/3 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-3 rounded-xl text-xs">
+      <button id="leaveRoomBtn" type="button" class="w-1/3 bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-3 rounded-xl text-xs">
         Geri Dön
       </button>
-      <button id="startGameBtn" class="w-2/3 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3 rounded-xl text-sm shadow-lg">
+      <button id="startGameBtn" type="button" class="w-2/3 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3 rounded-xl text-sm shadow-lg">
         Oyunu Başlat
       </button>
     </div>
@@ -596,7 +596,7 @@
       </button>
     </div>
 
-    <!-- CANLI SOHBET & HIZLI EMOJİ TEPKİLERİ (OYUNCULAR VE İZLEYİCİLER İÇİN AÇIK) -->
+    <!-- CANLI SOHBET & HIZLI EMOJİ TEPKİLERİ -->
     <div id="chatSectionBox" class="bg-slate-900/95 border border-slate-700 rounded-xl p-2.5 space-y-2">
       <div class="flex items-center justify-between gap-1">
         <span class="text-[10px] font-black text-slate-400 uppercase">💬 Masa Sohbeti <span id="spectatorListBadge" class="text-purple-400 font-bold"></span></span>
@@ -706,12 +706,23 @@
   </div>
 </div>
 
-<!-- MODAL: CANLI AÇIK ARTIRMA -->
+<!-- MODAL: CANLI AÇIK ARTIRMA (TÜM OYUNCU PARALARI & TAPU GERÇEK DEĞERİ DAHİL) -->
 <div id="auctionModal" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
   <div class="bg-slate-800 border-2 border-amber-400 rounded-2xl max-w-sm w-full overflow-hidden shadow-2xl">
     <div id="auctionHeader" class="p-3 text-center font-black text-white text-sm bg-amber-600">🔨 AÇIK ARTIRMA</div>
     <div class="p-4 space-y-3 text-center">
-      <div id="auctionPropName" class="text-lg font-black text-white">Mülk Adı</div>
+      <!-- TÜM OYUNCULARIN CANLI NAKİT BAKİYELERİ -->
+      <div class="bg-slate-950/80 border border-slate-700 rounded-xl p-2 text-left">
+        <div class="text-[9px] font-black text-slate-400 uppercase mb-1">💰 Oyuncuların Mevcut Paraları:</div>
+        <div id="auctionPlayersCashList" class="grid grid-cols-2 gap-1.5 text-[10px]"></div>
+      </div>
+
+      <!-- TAPU ADI & GERÇEK DEĞERİ -->
+      <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-2.5 space-y-1">
+        <div id="auctionPropName" class="text-lg font-black text-white">Mülk Adı</div>
+        <div id="auctionPropRealValue" class="text-xs font-extrabold text-amber-300">Gerçek Değeri: 0 • İpotek: 0</div>
+      </div>
+
       <div class="flex justify-around items-center bg-slate-900 p-3 rounded-xl border border-slate-700">
         <div>
           <div class="text-[10px] text-slate-400 font-bold">GÜNCEL TEKLİF</div>
@@ -874,10 +885,12 @@
   }
 
   // --- MOBİL BAĞLANTI TAKİBİ ---
+  let isFirebaseConnected = false;
   onValue(ref(db, ".info/connected"), async (snap) => {
     const dot = document.getElementById("connDot");
     const txt = document.getElementById("connText");
     if (snap.val() === true) {
+      isFirebaseConnected = true;
       dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
       txt.textContent = "Bağlı";
       txt.className = "text-emerald-400 hidden sm:inline";
@@ -893,6 +906,7 @@
         }
       }
     } else {
+      isFirebaseConnected = false;
       dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
       txt.textContent = "Bağlanıyor...";
       txt.className = "text-amber-400 hidden sm:inline";
@@ -903,12 +917,12 @@
   const BOT_PROFILES = {
     easy: {
       label: "Kolay",
-      buyBuffer: 35000,       // Nakit koruma tamponu yüksek (daha az satın alır)
-      buildBuffer: 65000,     // İnşaat için çok yüksek para bekler
-      maxHousesGoal: 2,       // En fazla 2 eve kadar çıkar
-      auctionMaxMult: 0.75,   // Açık artırmada liste fiyatının %75'ini geçmez
-      tradeKeepMult: 1.1,     // Takasta set koruma çarpanı düşük (kolay ikna olur)
-      tradeOfferChance: 0.08  // Nadiren takas teklif eder
+      buyBuffer: 35000,
+      buildBuffer: 65000,
+      maxHousesGoal: 2,
+      auctionMaxMult: 0.75,
+      tradeKeepMult: 1.1,
+      tradeOfferChance: 0.08
     },
     normal: {
       label: "Normal",
@@ -921,12 +935,12 @@
     },
     hard: {
       label: "Zor",
-      buyBuffer: 5000,        // Neredeyse son kuruşuna kadar arsa toplar
-      buildBuffer: 18000,     // Hızla ev ve otel diker
+      buyBuffer: 5000,
+      buildBuffer: 18000,
       maxHousesGoal: 5,
-      auctionMaxMult: 1.35,   // Açık artırmada çok agresif
-      tradeKeepMult: 2.6,     // Setini asla ucuza vermez
-      tradeOfferChance: 0.40  // Set tamamlamak için sık sık takas teklif eder
+      auctionMaxMult: 1.35,
+      tradeKeepMult: 2.6,
+      tradeOfferChance: 0.40
     }
   };
 
@@ -1145,7 +1159,7 @@
     }
   }
 
-  // --- LOBİ İNDEKSİ (BEKLEYEN VE CANLI OYNANAN ODALAR) ---
+  // --- LOBİ İNDEKSİ ---
   async function syncLobbyIndex() {
     if (gameMode !== "multi" || !currentRoom || !roomState) return;
     if (roomState.phase === "ended") {
@@ -1317,7 +1331,7 @@
     window.history.replaceState({ screen: "lobby" }, "", window.location.pathname);
   };
 
-  // --- DAVET KODU & CANLI LOBİ LİSTESİ (KATIL VEYA İZLE) ---
+  // --- DAVET KODU & CANLI LOBİ LİSTESİ ---
   const urlParams = new URLSearchParams(window.location.search);
   const inviteCode = urlParams.get("oda");
   if (inviteCode) {
@@ -1541,7 +1555,7 @@
       hostId: myId,
       turnIndex: 0,
       phase: "roll",
-      turnEndsAt: nowMs() + TURN_DURATION_MS,
+      turnEndsAt: Date.now() + TURN_DURATION_MS,
       doublesCount: 0,
       dice: [1, 1],
       parkingPoolAmount: 0,
@@ -1572,27 +1586,43 @@
     renderState();
   };
 
-  // --- MOD 2: ÇOK OYUNCULU ODA OLUŞTURMA ---
+  // --- MOD 2: ÇOK OYUNCULU ODA OLUŞTURMA (GÜVENİLİR DIRECT SET) ---
   document.getElementById("selectMultiModeBtn").onclick = guarded(async () => {
-    const name = document.getElementById("playerNameInput").value.trim() || "Oyuncu 1";
-    const initialData = buildInitialGameObject(name, false);
+    const btn = document.getElementById("selectMultiModeBtn");
+    const origHTML = btn.innerHTML;
+    btn.innerHTML = `<div class="text-center py-3 font-black text-white text-sm">🌐 Oda Kuruluyor...</div>`;
 
-    let createdCode = null;
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const candidate = String(Math.floor(1000 + Math.random() * 9000));
-      const res = await runTransaction(ref(db, `rooms/${candidate}`), (cur) => {
-        return cur === null ? initialData : undefined;
-      });
-      if (res.committed) {
-        createdCode = candidate;
-        break;
+    try {
+      const name = document.getElementById("playerNameInput").value.trim() || "Oyuncu 1";
+      const initialData = buildInitialGameObject(name, false);
+
+      let createdCode = null;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const candidate = String(Math.floor(1000 + Math.random() * 9000));
+        const roomRef = ref(db, `rooms/${candidate}`);
+        const snap = await get(roomRef);
+        if (!snap.exists()) {
+          await set(roomRef, initialData);
+          createdCode = candidate;
+          break;
+        }
       }
-    }
 
-    if (!createdCode) return alert("Boş oda kodu üretilemedi, tekrar deneyin.");
-    gameMode = "multi";
-    isSpectator = false;
-    connectToRoom(createdCode, false);
+      if (!createdCode) {
+        alert("Oda kodu üretilemedi, lütfen internet bağlantınızı kontrol edip tekrar deneyin.");
+        return;
+      }
+
+      gameMode = "multi";
+      isSpectator = false;
+      roomState = initialData;
+      connectToRoom(createdCode, false);
+      renderState();
+    } catch (err) {
+      alert("Çok oyunculu oda açılamadı: " + (err?.message || "Bağlantı hatası"));
+    } finally {
+      btn.innerHTML = origHTML;
+    }
   });
 
   // --- ÇOK OYUNCULU ODAYA KATILMA VEYA İZLEYİCİ OLARAK GİRME ---
@@ -1612,12 +1642,10 @@
       let enteringAsSpectator = false;
 
       if (data.players?.[myId]) {
-        // Zaten masada oyuncuysa koltuğuna geri döner
         enteringAsSpectator = false;
       } else {
-        const pCount = Object.keys(data.players || {}).length;
-        // Oyun başlamışsa VEYA bekleme odası 6 kişiyle doluysa İZLEYİCİ olarak ekle
-        if (data.status !== "waiting" || pCount >= 6) {
+        const pList = Object.values(data.players || {});
+        if (data.status !== "waiting" || pList.length >= 6) {
           enteringAsSpectator = true;
           await set(ref(db, `rooms/${code}/spectators/${myId}`), {
             id: myId,
@@ -1629,52 +1657,39 @@
             logs: pushLogs(data.logs, `👁️ ${name} odaya izleyici olarak katıldı.`)
           });
         } else {
-          // Bekleme odasında yer varsa oyuncu olarak katıl
-          const txRes = await runTransaction(roomRef, (curr) => {
-            if (!curr || curr.status !== "waiting") return;
-            const pList = Object.values(curr.players || {});
-            if (pList.length >= 6) return;
-            const usedPawns = pList.map(p => p.pawn);
-            let chosen = selectedPawn;
-            if (usedPawns.includes(chosen)) {
-              chosen = [0,1,2,3,4,5].find(i => !usedPawns.includes(i));
-            }
-            const maxOrder = pList.reduce((m, p) => Math.max(m, p.order ?? 0), -1);
-            curr.players[myId] = {
-              id: myId,
-              name,
-              pawn: chosen,
-              money: curr.settings?.startMoney || 150000,
-              pos: 0,
-              inJail: false,
-              jailTurns: 0,
-              jailCards: 0,
-              bankrupt: false,
-              isBot: false,
-              online: true,
-              rentEarned: 0,
-              order: maxOrder + 1
-            };
-            curr.logs = pushLogs(curr.logs, `${name} odaya katıldı.`);
-            return curr;
-          });
-
-          if (!txRes.committed) {
-            // Tam o anda oyun başladıysa veya dolduysa izleyici olarak ekle
-            enteringAsSpectator = true;
-            await set(ref(db, `rooms/${code}/spectators/${myId}`), {
-              id: myId,
-              name,
-              online: true,
-              joinedAt: Date.now()
-            });
+          const usedPawns = pList.map(p => p.pawn);
+          let chosen = selectedPawn;
+          if (usedPawns.includes(chosen)) {
+            chosen = [0,1,2,3,4,5].find(i => !usedPawns.includes(i)) ?? 0;
           }
+          const maxOrder = pList.reduce((m, p) => Math.max(m, p.order ?? 0), -1);
+          const newPlayerObj = {
+            id: myId,
+            name,
+            pawn: chosen,
+            money: data.settings?.startMoney || 150000,
+            pos: 0,
+            inJail: false,
+            jailTurns: 0,
+            jailCards: 0,
+            bankrupt: false,
+            isBot: false,
+            online: true,
+            rentEarned: 0,
+            order: maxOrder + 1
+          };
+          await update(roomRef, {
+            [`players/${myId}`]: newPlayerObj,
+            logs: pushLogs(data.logs, `${name} odaya katıldı.`)
+          });
         }
       }
 
       gameMode = "multi";
       isSpectator = enteringAsSpectator;
+      roomState = data;
       connectToRoom(code, enteringAsSpectator);
+      renderState();
     } catch (e) {
       alert("Odaya girilirken hata oluştu: " + e.message);
     }
@@ -1688,12 +1703,12 @@
 
     if (asSpectator) {
       const specOnlineRef = ref(db, `rooms/${code}/spectators/${myId}/online`);
-      set(specOnlineRef, true);
-      onDisconnect(specOnlineRef).set(false);
+      set(specOnlineRef, true).catch(() => {});
+      onDisconnect(specOnlineRef).set(false).catch(() => {});
     } else {
       const myOnlineRef = ref(db, `rooms/${code}/players/${myId}/online`);
-      set(myOnlineRef, true);
-      onDisconnect(myOnlineRef).set(false);
+      set(myOnlineRef, true).catch(() => {});
+      onDisconnect(myOnlineRef).set(false).catch(() => {});
     }
 
     if (roomListener) off(roomListener);
@@ -1827,7 +1842,7 @@
     });
   });
 
-  // --- SOHBET & EMOJİ (OYUNCULAR VE İZLEYİCİLER) ---
+  // --- SOHBET & EMOJİ ---
   function getMyDisplayName() {
     if (roomState?.players?.[myId]) return roomState.players[myId].name;
     if (roomState?.spectators?.[myId]) return `👁️ ${roomState.spectators[myId].name}`;
@@ -2010,7 +2025,6 @@
     document.getElementById("connStatusWrap").classList.toggle("hidden", isSingle);
     document.getElementById("chatSectionBox").classList.toggle("hidden", isSingle);
 
-    // İzleyici Modu UI Düzenlemeleri
     const onlineSpecs = Object.values(roomState.spectators || {}).filter(s => s?.online !== false);
     document.getElementById("spectatorBanner").classList.toggle("hidden", !isSpectator);
     document.getElementById("spectatorCountText").textContent = onlineSpecs.length > 1
@@ -2018,14 +2032,12 @@
       : "Maçı canlı olarak takip ediyorsun.";
     document.getElementById("spectatorListBadge").textContent = onlineSpecs.length > 0 ? `(👁️ ${onlineSpecs.length} İzleyici)` : "";
 
-    // İzleyici ise Takas/İflas butonlarını ve kendi tapu bölümünü gizle
     document.getElementById("openTradeBtn").classList.toggle("hidden", isSpectator);
     document.getElementById("bankruptBtn").classList.toggle("hidden", isSpectator);
     document.getElementById("myDeedsWrapperSection").classList.toggle("hidden", isSpectator);
     const secRow = document.getElementById("secondaryControlsRow");
     secRow.className = isSpectator ? "grid grid-cols-1 gap-2 pt-1" : "grid grid-cols-3 gap-2 pt-1";
 
-    // Otopark Vergi Havuzu Rozeti
     const poolBadge = document.getElementById("parkingPoolBadge");
     if (roomState.settings?.parkingPool) {
       poolBadge.classList.remove("hidden");
@@ -2042,7 +2054,7 @@
     document.getElementById("chanceCountBadge").textContent = Array.isArray(roomState.chanceDeck) ? roomState.chanceDeck.length : 16;
     document.getElementById("commCountBadge").textContent = Array.isArray(roomState.communityDeck) ? roomState.communityDeck.length : 16;
 
-    // Üst Oyuncu Şeridi (Dokununca Rakip Tapularını Gösterir)
+    // Üst Oyuncu Şeridi
     const strip = document.getElementById("playersStrip");
     strip.innerHTML = "";
     const props = roomState.properties || {};
@@ -2102,7 +2114,6 @@
     scheduleBotTurnIfNeeded(activePlayer);
   }
 
-  // --- RAKİP / OYUNCU TAPULARINI GÖSTEREN PENCERE ---
   function showPlayerPropertiesModal(player) {
     const props = roomState?.properties || {};
     const pTiles = TILES.filter(t => props[t.id]?.owner === player.id);
@@ -2169,7 +2180,6 @@
     }, 2000);
   }
 
-  // --- SÜRELİ OYUN MODU GERİ SAYIMI ---
   function startMatchCountdown() {
     clearInterval(matchTimerInterval);
     const badge = document.getElementById("matchTimerBadge");
@@ -2206,7 +2216,6 @@
     }, 500);
   }
 
-  // --- 60 SANİYELİK TUR ZAMANLAYICISI ---
   function startTurnCountdown(activePlayer) {
     clearInterval(turnTimerInterval);
     const badge = document.getElementById("turnTimerBadge");
@@ -2235,7 +2244,7 @@
           if (isBuyable) await startAuction(tile);
           else await finishDecision(activePlayer);
         } else if (roomState.phase === "debt") {
-          await handlePlayerBankruptcy(activePlayer, [`⏰ ${activePlayer.name} süresi dolduğu için borcunu ödeyemedi.`], {});
+          await handlePlayerBankruptcy(activePlayer, [`⏰ ${activePlayer.name} süresi dolduğu için borcunu ödeyemedi.`], {}, roomState.debtCreditorId || null);
         }
       }
     }, 500);
@@ -2417,7 +2426,9 @@
       if (activePlayer.money >= 0) {
         container.appendChild(createBtn("✅ Borç Kapatıldı — Devam Et", "bg-emerald-600 px-6 shadow-lg", () => resolveDebtPaid(activePlayer)));
       } else {
-        container.innerHTML = `<div class="w-full text-center text-xs font-black text-red-400 bg-red-950/70 border border-red-700 py-2 px-3 rounded-xl">⚠️ Bakiyen ekside (${activePlayer.money.toLocaleString("tr-TR")})! Aşağıdaki tapulardan ipotek et/ev sat veya iflas et.</div>`;
+        const creditor = roomState.debtCreditorId ? roomState.players?.[roomState.debtCreditorId] : null;
+        const creditorLabel = creditor ? `${creditor.name} oyuncusuna` : "Bankaya";
+        container.innerHTML = `<div class="w-full text-center text-xs font-black text-red-400 bg-red-950/70 border border-red-700 py-2 px-3 rounded-xl">⚠️ ${esc(creditorLabel)} olan borcun için bakiyen ekside (${activePlayer.money.toLocaleString("tr-TR")})! Tapularını ipotek et/ev sat veya iflas et.</div>`;
       }
       return;
     }
@@ -2539,6 +2550,7 @@
     updates["dice"] = diceArr;
     updates["doublesCount"] = doublesCount;
     updates["moveDir"] = 1;
+    updates["debtCreditorId"] = null;
 
     if (passedGo) {
       stepLogs.push(goBonus === 40000
@@ -2570,6 +2582,7 @@
   async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, isDouble, stepLogs, updates, rentMultiplier = 1) {
     let pos = targetPos;
     let money = currentMoney;
+    let creditorId = updates["debtCreditorId"] || null;
     const tile = TILES[pos];
     const props = roomState.properties || {};
     const useParkingPool = !!roomState.settings?.parkingPool;
@@ -2670,6 +2683,8 @@
           const cardDice = (Math.floor(Math.random() * 6) + 1) + (Math.floor(Math.random() * 6) + 1);
           const utilRent = cardDice * 1000;
           money -= utilRent;
+          creditorId = owner.id;
+          updates["debtCreditorId"] = creditorId;
           updates[`players/${player.id}/money`] = money;
           updates[`players/${owner.id}/money`] = owner.money + utilRent;
           updates[`players/${owner.id}/rentEarned`] = (owner.rentEarned || 0) + utilRent;
@@ -2695,20 +2710,32 @@
         stepLogs.push(`${player.name} yapı tamiratı için ${totalRepair.toLocaleString("tr-TR")} ödedi.`);
       } else if (card.action === "pay_all") {
         const others = getOrderedPlayers().filter(p => p.id !== player.id && !p.bankrupt);
-        const totalOut = others.length * card.amount;
-        money -= totalOut;
+        let paidCount = 0;
+        others.forEach(o => {
+          if (money >= card.amount) {
+            money -= card.amount;
+            updates[`players/${o.id}/money`] = o.money + card.amount;
+            paidCount++;
+          } else {
+            money -= card.amount;
+          }
+        });
         updates[`players/${player.id}/money`] = money;
-        others.forEach(o => { updates[`players/${o.id}/money`] = o.money + card.amount; });
-        if (totalOut > 0) updates["lastTransfer"] = makeTransferObj(player.name, "Tüm Oyuncular", totalOut, false);
-        stepLogs.push(`${player.name} diğer oyunculara toplam ${totalOut.toLocaleString("tr-TR")} ödedi.`);
+        const actualPaid = paidCount * card.amount;
+        if (actualPaid > 0) updates["lastTransfer"] = makeTransferObj(player.name, "Diğer Oyuncular", actualPaid, false);
+        stepLogs.push(`${player.name} diğer oyunculara toplam ${actualPaid.toLocaleString("tr-TR")} ödedi.`);
       } else if (card.action === "collect_all") {
         const others = getOrderedPlayers().filter(p => p.id !== player.id && !p.bankrupt);
-        const totalIn = others.length * card.amount;
-        money += totalIn;
+        let collectedTotal = 0;
+        others.forEach(o => {
+          const pay = Math.min(Math.max(0, o.money), card.amount);
+          updates[`players/${o.id}/money`] = o.money - pay;
+          collectedTotal += pay;
+        });
+        money += collectedTotal;
         updates[`players/${player.id}/money`] = money;
-        others.forEach(o => { updates[`players/${o.id}/money`] = o.money - card.amount; });
-        if (totalIn > 0) updates["lastTransfer"] = makeTransferObj("Tüm Oyuncular", player.name, totalIn, true);
-        stepLogs.push(`${player.name} diğer oyunculardan toplam ${totalIn.toLocaleString("tr-TR")} topladı.`);
+        if (collectedTotal > 0) updates["lastTransfer"] = makeTransferObj("Diğer Oyuncular", player.name, collectedTotal, true);
+        stepLogs.push(`${player.name} diğer oyunculardan toplam ${collectedTotal.toLocaleString("tr-TR")} topladı.`);
       }
     } else if (tile.type === "gotojail") {
       updates[`players/${player.id}/pos`] = 10;
@@ -2743,6 +2770,8 @@
         if (owner && !owner.bankrupt) {
           const rent = calculateRent(tile, propState, props, diceSteps) * rentMultiplier;
           money -= rent;
+          creditorId = owner.id;
+          updates["debtCreditorId"] = creditorId;
           updates[`players/${player.id}/money`] = money;
           updates[`players/${owner.id}/money`] = owner.money + rent;
           updates[`players/${owner.id}/rentEarned`] = (owner.rentEarned || 0) + rent;
@@ -2760,7 +2789,7 @@
       if (player.isBot) {
         const raised = tryBotLiquidateDebt(player.id, money, props, updates, stepLogs);
         if (raised < 0) {
-          await handlePlayerBankruptcy(player, stepLogs, updates);
+          await handlePlayerBankruptcy({ ...player, money: raised }, stepLogs, updates, creditorId);
           return;
         }
       } else {
@@ -2768,13 +2797,14 @@
         if (canRaiseCash) {
           stepLogs.push(`⚠️ ${player.name} bakiyesi eksiye düştü! Borcunu kapatmak için mülk ipotek etmeli veya ev satmalı.`);
           updates["phase"] = "debt";
+          updates["debtCreditorId"] = creditorId;
           updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
           updates["canRollAgain"] = isDouble;
           updates["logs"] = pushLogs(roomState.logs, stepLogs);
           await patchRoomState(updates);
           return;
         } else {
-          await handlePlayerBankruptcy(player, stepLogs, updates);
+          await handlePlayerBankruptcy({ ...player, money }, stepLogs, updates, creditorId);
           return;
         }
       }
@@ -2783,11 +2813,13 @@
     if (isDouble) {
       stepLogs.push(`${player.name} çift zar attığı için tekrar zar atacak.`);
       updates["phase"] = "roll";
+      updates["debtCreditorId"] = null;
       updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
       updates["canRollAgain"] = false;
       updates["logs"] = pushLogs(roomState.logs, stepLogs);
       await patchRoomState(updates);
     } else {
+      updates["debtCreditorId"] = null;
       updates["logs"] = pushLogs(roomState.logs, stepLogs);
       await patchRoomState(updates);
       await advanceTurn([]);
@@ -2855,11 +2887,13 @@
     if (roomState.canRollAgain && !player.inJail) {
       await patchRoomState({
         phase: "roll",
+        debtCreditorId: null,
         turnEndsAt: nowMs() + TURN_DURATION_MS,
         canRollAgain: false,
         logs: pushLogs(roomState.logs, `${player.name} borcunu kapattı ve çift zar hakkıyla devam ediyor.`)
       });
     } else {
+      await patchRoomState({ debtCreditorId: null });
       await advanceTurn([`${player.name} borcunu kapattı.`]);
     }
   }
@@ -2936,7 +2970,7 @@
     }
   }
 
-  // --- CANLI AÇIK ARTIRMA ---
+  // --- CANLI AÇIK ARTIRMA (OYUNCU PARALARI & TAPU GERÇEK DEĞERİ GÖRÜNÜR) ---
   async function startAuction(tile) {
     playSfx("alert");
     const startPrice = Math.max(1000, Math.round((tile.price * 0.5) / 1000) * 1000);
@@ -2952,7 +2986,7 @@
     await patchRoomState({
       phase: "auction",
       auction: auctionData,
-      logs: pushLogs(roomState.logs, `🔨 ${tile.name} için %50 indirimli (${startPrice.toLocaleString("tr-TR")}) açık artırma başladı!`)
+      logs: pushLogs(roomState.logs, `🔨 ${tile.name} (Değer: ${tile.price.toLocaleString("tr-TR")}) için %50 indirimli (${startPrice.toLocaleString("tr-TR")}) açık artırma başladı!`)
     });
   }
 
@@ -2971,8 +3005,25 @@
     const nextBid = auc.hasBid ? auc.currentBid + 1000 : auc.currentBid;
     const amILeader = !isSpectator && auc.hasBid && auc.leaderId === myId;
 
+    // Tüm aktif oyuncuların mevcut parasını modal içinde göster
+    const cashListEl = document.getElementById("auctionPlayersCashList");
+    cashListEl.innerHTML = players.filter(p => !p.bankrupt).map(p => {
+      const pawn = PAWNS[p.pawn] || PAWNS[0];
+      const isLeader = auc.hasBid && auc.leaderId === p.id;
+      return `
+        <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded-lg border ${isLeader ? 'border-emerald-400' : 'border-slate-800'}">
+          <span class="truncate font-bold text-slate-200">${pawn.icon} ${esc(p.name)}</span>
+          <span class="font-black text-emerald-400 ml-1">${p.money.toLocaleString("tr-TR")}</span>
+        </div>
+      `;
+    }).join("");
+
+    // Tapunun gerçek değeri ve ipotek bilgisi
     document.getElementById("auctionHeader").style.background = tile.group ? GROUP_COLORS[tile.group] : "#d97706";
     document.getElementById("auctionPropName").textContent = auc.tileName;
+    const baseRentInfo = tile.type === "prop" ? ` • Kira: ${tile.rent[0].toLocaleString("tr-TR")}` : "";
+    document.getElementById("auctionPropRealValue").textContent = `Gerçek Değer: ${tile.price.toLocaleString("tr-TR")} • İpotek: ${(tile.price / 2).toLocaleString("tr-TR")}${baseRentInfo}`;
+
     document.getElementById("auctionCurrentBid").textContent = auc.currentBid.toLocaleString("tr-TR");
     document.getElementById("auctionLeaderName").textContent = auc.hasBid ? `En Yüksek: ${auc.leaderName}` : "Henüz teklif verilmedi";
 
@@ -3100,28 +3151,100 @@
     if (isSpectator) return;
     const me = roomState?.players?.[myId];
     if (!me || me.bankrupt) return;
-    const ok = confirm("İflas edip oyundan çekilmek istediğinize emin misiniz?\nTüm paranız ve mülkleriniz bankaya devredilecektir!");
+    const creditor = roomState.debtCreditorId ? roomState.players?.[roomState.debtCreditorId] : null;
+    const targetMsg = creditor
+      ? `Tüm varlıklarınız tasfiye edilip ${creditor.name} oyuncusuna (tapular ipotekli olarak) devredilecektir!`
+      : `Tüm varlıklarınız bankaya devredilecektir!`;
+    const ok = confirm(`İflas edip oyundan çekilmek istediğinize emin misiniz?\n${targetMsg}`);
     if (!ok) return;
-    await handlePlayerBankruptcy(me, [], {});
+    await handlePlayerBankruptcy(me, [], {}, roomState.debtCreditorId || null);
   };
 
-  async function handlePlayerBankruptcy(player, extraLogs = [], baseUpdates = {}) {
+  // --- RESMİ MONOPOLY İFLAS TASFİYE VE ALACAKLIYA DEVİR MEKANİĞİ ---
+  async function handlePlayerBankruptcy(player, extraLogs = [], baseUpdates = {}, explicitCreditorId = null) {
     playSfx("pay");
     const props = roomState.properties || {};
-    const updates = { ...baseUpdates };
+    const updates = { ...baseUpdates, debtCreditorId: null };
+    const creditorId = explicitCreditorId || roomState.debtCreditorId || null;
+    const creditor = creditorId && creditorId !== player.id && roomState.players?.[creditorId] && !roomState.players[creditorId].bankrupt
+      ? roomState.players[creditorId]
+      : null;
+
+    // 1. Önce ev ve otelleri yarı fiyatına sat, ipoteksiz tapuların ipotek değerini hesapla
+    let liquidatedCashFromAssets = 0;
+    const ownedTileIds = [];
+
+    TILES.forEach(t => {
+      const pKey = `properties/${t.id}`;
+      // Önceki adımda güncelleme yapılmışsa güncel halini al
+      const currProp = updates[pKey] !== undefined ? updates[pKey] : props[t.id];
+      if (!currProp || currProp.owner !== player.id) return;
+
+      ownedTileIds.push(t.id);
+      const h = currProp.houses || 0;
+      const isMort = !!currProp.mortgaged;
+
+      if (h > 0) {
+        liquidatedCashFromAssets += h * ((t.houseCost || 0) / 2);
+      }
+      if (!isMort) {
+        liquidatedCashFromAssets += (t.price || 0) / 2;
+      }
+    });
+
+    const currentPlayerMoney = updates[`players/${player.id}/money`] !== undefined
+      ? updates[`players/${player.id}/money`]
+      : player.money;
+
+    // Borç öncesi sahip olunan gerçek toplam nakit + tasfiye geliri
+    // Not: Eğer kira düşüldüğü için currentPlayerMoney negatifse, ödenebilen gerçek miktar = currentPlayerMoney + liquidatedCashFromAssets
+    const finalBalanceAfterLiquidation = currentPlayerMoney + liquidatedCashFromAssets;
+    const unpaidShortfall = finalBalanceAfterLiquidation < 0 ? Math.abs(finalBalanceAfterLiquidation) : 0;
+
     updates[`players/${player.id}/bankrupt`] = true;
     updates[`players/${player.id}/money`] = 0;
 
-    Object.keys(props).forEach(tid => {
-      if (props[tid]?.owner === player.id) {
+    const bLogs = [...extraLogs];
+
+    if (creditor) {
+      // Kira düşülürken alacaklıya tam kira yazılmıştı; ödenemeyen sanal farkı alacaklıdan geri düş!
+      const creditorCurrentMoney = updates[`players/${creditor.id}/money`] !== undefined
+        ? updates[`players/${creditor.id}/money`]
+        : creditor.money;
+      const correctedCreditorMoney = Math.max(0, creditorCurrentMoney - unpaidShortfall);
+      const actualTransferredCash = Math.max(0, correctedCreditorMoney - (roomState.players[creditor.id]?.money || 0));
+
+      updates[`players/${creditor.id}/money`] = correctedCreditorMoney;
+      updates[`players/${creditor.id}/jailCards`] = (creditor.jailCards || 0) + (player.jailCards || 0);
+
+      // Tüm tapular İPOTEKLİ olarak alacaklı oyuncuya devredilir
+      ownedTileIds.forEach(tid => {
+        Object.keys(updates).forEach(k => {
+          if (k.startsWith(`properties/${tid}/`)) delete updates[k];
+        });
+        updates[`properties/${tid}`] = {
+          owner: creditor.id,
+          houses: 0,
+          mortgaged: true
+        };
+      });
+
+      if (actualTransferredCash > 0) {
+        updates["lastTransfer"] = makeTransferObj(player.name, creditor.name, actualTransferredCash, true);
+      }
+      bLogs.push(
+        `🏳️ ${player.name} iflas etti! Tasfiye edilen ${actualTransferredCash.toLocaleString("tr-TR")} nakit ve ${ownedTileIds.length} adet ipotekli tapu alacaklı ${creditor.name} oyuncusuna devredildi.`
+      );
+    } else {
+      // Borç bankaya/vergiye ise mülkler bankaya (sahipsiz) döner
+      ownedTileIds.forEach(tid => {
         Object.keys(updates).forEach(k => {
           if (k.startsWith(`properties/${tid}/`)) delete updates[k];
         });
         updates[`properties/${tid}`] = null;
-      }
-    });
-
-    const bLogs = [...extraLogs, `🏳️ ${player.name} iflas etti! Tüm parası ve mülkleri bankaya devredildi.`];
+      });
+      bLogs.push(`🏳️ ${player.name} iflas etti! Tüm varlıkları tasfiye edilerek bankaya devredildi.`);
+    }
 
     const playersAfter = getOrderedPlayers().map(p => p.id === player.id ? { ...p, bankrupt: true } : p);
     const aliveAfter = playersAfter.filter(p => !p.bankrupt);
@@ -3169,6 +3292,7 @@
     await patchRoomState({
       turnIndex: nextIdx,
       phase: "roll",
+      debtCreditorId: null,
       turnEndsAt: nowMs() + TURN_DURATION_MS,
       doublesCount: 0,
       canRollAgain: false,
@@ -3176,7 +3300,7 @@
     });
   }
 
-  // --- ZORLUK SEVİYESİNE GÖRE BOT YAPAY ZEKASI ---
+  // --- BOT YAPAY ZEKASI ---
   async function runBotTurn(bot) {
     if (isTokenAnimating || isSinglePaused || isSpectator) return;
     const phase = roomState.phase || "roll";
@@ -3189,7 +3313,6 @@
         if (bot.money > 35000) { await payJailBail(bot); return; }
       }
 
-      // Parası yetiyorsa ipotek çöz (Zor ve Normal bot)
       if (botProf.label !== "Kolay" && bot.money > botProf.buildBuffer + 20000) {
         const mortgagedTile = TILES.find(t => props[t.id]?.owner === bot.id && props[t.id]?.mortgaged && bot.money >= Math.round((t.price / 2) * 1.1) + botProf.buyBuffer);
         if (mortgagedTile) {
@@ -3204,7 +3327,6 @@
         }
       }
 
-      // Zorluk seviyesine göre ev/otel inşası
       const ownedGroupTiles = TILES.filter(t => t.type === "prop" && props[t.id]?.owner === bot.id && ownsFullGroup(bot.id, t.group, props, true));
       for (const t of ownedGroupTiles) {
         const h = props[t.id].houses || 0;
@@ -3219,7 +3341,6 @@
         }
       }
 
-      // Zorluk seviyesine göre set tamamlama takas teklifi
       if (!roomState.pendingTrade && bot.money > 50000 && Math.random() < botProf.tradeOfferChance) {
         const humanTargets = getOrderedPlayers().filter(p => !p.isBot && !p.bankrupt);
         if (humanTargets.length > 0) {
@@ -3324,9 +3445,10 @@
       const ownedTiles = TILES.filter(t => props[t.id]?.owner === p.id);
       const propValue = ownedTiles.reduce((acc, t) => {
         const h = props[t.id]?.houses || 0;
-        return acc + t.price + (h * (t.houseCost || 0));
+        const baseVal = props[t.id]?.mortgaged ? (t.price / 2) : t.price;
+        return acc + baseVal + (h * (t.houseCost || 0));
       }, 0);
-      return { ...p, propCount: ownedTiles.length, propValue, netWorth: p.money + propValue };
+      return { ...p, propCount: ownedTiles.length, propValue, netWorth: p.bankrupt ? 0 : (p.money + propValue) };
     }).sort((a, b) => b.netWorth - a.netWorth);
 
     const winner = stats[0];
@@ -3335,7 +3457,7 @@
     document.getElementById("gameOverStatsList").innerHTML = stats.map((s, idx) => `
       <div class="bg-slate-900 p-3 rounded-xl border ${idx === 0 ? 'border-amber-400' : 'border-slate-700'} space-y-1">
         <div class="flex justify-between font-black text-sm">
-          <span>${idx + 1}. ${esc(s.name)}</span>
+          <span>${idx + 1}. ${esc(s.name)} ${s.bankrupt ? '(İflas)' : ''}</span>
           <span class="text-emerald-400">${s.netWorth.toLocaleString("tr-TR")} Net Servet</span>
         </div>
         <div class="flex justify-between text-[11px] text-slate-400">
@@ -3544,7 +3666,7 @@
             <div class="p-1.5 bg-slate-100 border-t border-slate-300 flex flex-wrap gap-1">
               ${canBuild ? `<button class="deed-build flex-1 bg-emerald-600 text-white font-black py-1 rounded text-[10px]">${hCount === 4 ? "+Otel" : "+Ev"} (${t.houseCost/1000} Bin)</button>` : ""}
               ${canSell ? `<button class="deed-sell flex-1 bg-rose-600 text-white font-black py-1 rounded text-[10px]">Yapı Sat (+${(t.houseCost/2)/1000} Bin)</button>` : ""}
-              ${groupHasNoHouses ? `<button class="deed-mort flex-1 bg-amber-600 text-white font-black py-1 rounded text-[10px]">${pd.mortgaged ? "İpotek Çöz" : "İpotek Et"}</button>` : ""}
+              ${groupHasNoHouses ? `<button class="deed-mort flex-1 bg-amber-600 text-white font-black py-1 rounded text-[10px]">${pd.mortgaged ? "İpotek Çöz (-" + Math.round((t.price/2)*1.1)/1000 + "B)" : "İpotek Et"}</button>` : ""}
             </div>
           `;
 
@@ -3608,7 +3730,7 @@
     });
   }
 
-  // --- GELİŞMİŞ ÇOKLU TAKAS ---
+  // --- GELİŞMİŞ ÇOKLU TAKAS (TÜM OYUNCULARIN BAKİYELERİ ÜSTTE GÖRÜNÜR) ---
   window.adjustCashInput = (inputId, delta) => {
     const inp = document.getElementById(inputId);
     if (!inp) return;
@@ -3619,7 +3741,8 @@
   document.getElementById("openTradeBtn").onclick = () => {
     if (isSpectator) return;
     const body = document.getElementById("tradeModalBody");
-    const players = getOrderedPlayers().filter(p => p.id !== myId && !p.bankrupt);
+    const allActivePlayers = getOrderedPlayers().filter(p => !p.bankrupt);
+    const players = allActivePlayers.filter(p => p.id !== myId);
     const props = roomState?.properties || {};
     const me = roomState?.players?.[myId];
     const myTiles = TILES.filter(t => props[t.id]?.owner === myId && (props[t.id]?.houses || 0) === 0);
@@ -3630,7 +3753,25 @@
       return;
     }
 
+    const balancesSummaryHTML = `
+      <div class="bg-slate-950/90 border border-slate-700 rounded-xl p-2">
+        <div class="text-[9px] font-black text-slate-400 uppercase mb-1">💰 Masadaki Oyuncuların Mevcut Bakiyeleri:</div>
+        <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+          ${allActivePlayers.map(p => {
+            const pawn = PAWNS[p.pawn] || PAWNS[0];
+            return `
+              <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
+                <span class="truncate font-bold text-slate-200">${pawn.icon} ${esc(p.name)}</span>
+                <span class="font-black text-emerald-400 ml-1">${p.money.toLocaleString("tr-TR")}</span>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+
     body.innerHTML = `
+      ${balancesSummaryHTML}
       <div>
         <label class="block font-bold mb-1">Teklif Gönderilecek Oyuncu:</label>
         <select id="tradeTargetSel" class="w-full bg-slate-900 border border-slate-600 rounded-lg p-2 text-white font-bold">
@@ -3697,7 +3838,7 @@
             <label class="flex items-center gap-1.5 bg-slate-800 px-1.5 py-1 rounded cursor-pointer">
               <input type="checkbox" value="${t.id}" class="want-prop-cb accent-sky-500">
               <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${GROUP_COLORS[t.group]}"></span>
-              <span class="truncate text-[10px] font-bold">${esc(t.name)}</span>
+              <span class="truncate text-[10px] font-bold">${esc(t.name)} (${t.price/1000}B)</span>
             </label>
           `).join("");
 
