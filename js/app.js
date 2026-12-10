@@ -2,9 +2,65 @@ import { db, ref, set, get, update, push, onValue, off, runTransaction, onDiscon
 import { BOT_PROFILES, PAWNS, GROUP_COLORS, GROUP_LABELS, GROUP_ORDER, MAX_HOUSES, MAX_HOTELS, TURN_DURATION_MS, SINGLE_SAVE_KEY, TILES, CHANCE_CARDS, COMMUNITY_CARDS } from "./data.js";
 import { isSoundEnabled, toggleSound, playSfx } from "./sound.js";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-}[c]));
+// PWA Service Worker & Kurulum Desteği
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  document.getElementById("installAppBtn")?.classList.remove("hidden");
+});
+document.getElementById("installAppBtn").onclick = async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  await deferredInstallPrompt.userChoice;
+  deferredInstallPrompt = null;
+  document.getElementById("installAppBtn").classList.add("hidden");
+};
+
+const esc = (s) => String(s ?? "")
+  .replace(/&/g, "&")
+  .replace(/</g, "<")
+  .replace(/>/g, ">")
+  .replace(/"/g, "\u0026quot;")
+  .replace(/'/g, "'");
+
+const fmt = (n) => Number(n || 0).toLocaleString("tr-TR");
+
+function fmtBal(prev, delta, next) {
+  const sign = delta >= 0 ? "+" : "-";
+  return `(${fmt(prev)} ${sign} ${fmt(Math.abs(delta))} = ${fmt(next)})`;
+}
+
+// Zar Noktası (Pip) Render Fonksiyonu
+const DIE_PIP_POSITIONS = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8]
+};
+
+function renderDieFace(el, val) {
+  if (!el) return;
+  const v = Math.min(6, Math.max(1, Number(val) || 1));
+  if (el.dataset.val === String(v)) return;
+  el.dataset.val = String(v);
+  const active = DIE_PIP_POSITIONS[v];
+  let html = "";
+  for (let i = 0; i < 9; i++) {
+    if (active.includes(i)) {
+      const isRed = (v === 1 && i === 4) || (v === 4);
+      html += `<span class="pip ${isRed ? "pip-red" : ""}"></span>`;
+    } else {
+      html += `<span></span>`;
+    }
+  }
+  el.innerHTML = html;
+}
 
 let actionBusy = false;
 const guarded = (fn) => async (...args) => {
@@ -62,7 +118,14 @@ function createShuffledDeck(size) {
   return arr;
 }
 
+function getPlayerVisual(player) {
+  const pawnObj = PAWNS[player?.pawn ?? 0] || PAWNS[0];
+  const colorObj = PAWNS[player?.colorIdx !== undefined ? player.colorIdx : (player?.pawn ?? 0)] || pawnObj;
+  return { icon: pawnObj.icon, color: colorObj.color };
+}
+
 let selectedPawn = 0;
+let selectedColorIdx = 0;
 let gameMode = null;
 let isSpectator = false;
 let currentRoom = null;
@@ -73,9 +136,11 @@ let isSinglePaused = false;
 let singlePausedAt = 0;
 let renderedPositions = {};
 let isTokenAnimating = false;
+let landingSettledLock = false;
 let botScheduledForKey = null;
 let botTimer = null;
 let auctionInterval = null;
+let lastBotAuctionRoundKey = null;
 let turnTimerInterval = null;
 let matchTimerInterval = null;
 let lastShownCardId = null;
@@ -83,8 +148,6 @@ let lastTransferId = null;
 let lastReactionId = null;
 let gameOverRecorded = false;
 let expandedGroups = {};
-
-function cloneObj(o) { return JSON.parse(JSON.stringify(o)); }
 
 function applyUpdatesToLocalObj(target, updates) {
   for (const [path, val] of Object.entries(updates)) {
@@ -239,7 +302,7 @@ document.getElementById("discardSavedSingleBtn").onclick = () => {
 // Telefon Geri Tuşu
 history.replaceState({ screen: "lobby" }, "");
 window.addEventListener("popstate", () => {
-  const modals = ["cardModal", "recordsModal", "auctionModal", "incomingTradeModal", "tileModal", "tradeModal", "logModal", "playerInspectModal"];
+  const modals = ["cardModal", "recordsModal", "auctionModal", "incomingTradeModal", "tileModal", "tradeModal", "logModal", "playerInspectModal", "heatmapModal"];
   const openModal = modals.find(id => !document.getElementById(id).classList.contains("hidden"));
   if (openModal) {
     closeModal(openModal);
@@ -290,6 +353,7 @@ window.returnToLobby = async (keepSingleSave = false) => {
   isSinglePaused = false;
   renderedPositions = {};
   isTokenAnimating = false;
+  landingSettledLock = false;
   document.getElementById("tokensLayer").innerHTML = "";
   clearTimeout(botTimer);
   clearInterval(turnTimerInterval);
@@ -300,6 +364,7 @@ window.returnToLobby = async (keepSingleSave = false) => {
   document.getElementById("spectatorHeaderBadge").classList.add("hidden");
   document.getElementById("matchTimerBadge").classList.add("hidden");
   document.getElementById("pauseSingleBtn").classList.add("hidden");
+  document.getElementById("openHeatmapBtn").classList.add("hidden");
   document.getElementById("waitingScreen").classList.add("hidden");
   document.getElementById("gameScreen").classList.add("hidden");
   document.getElementById("gameOverModal").classList.add("hidden");
@@ -319,7 +384,7 @@ onValue(ref(db, "lobby"), (snap) => {
   if (!listEl) return;
   const raw = snap.val();
   if (!raw || typeof raw !== "object") {
-    listEl.innerHTML = `<div class="text-center py-2 text-slate-400">Şu an aktif masa yok. Çok Oyunculu seçerek ilk odayı kur!</div>`;
+    listEl.innerHTML = `<div class="text-center py-2 text-slate-400 text-xs">Şu an aktif masa yok. Çok Oyunculu seçerek ilk odayı kur!</div>`;
     return;
   }
 
@@ -328,7 +393,7 @@ onValue(ref(db, "lobby"), (snap) => {
     .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
 
   if (activeRooms.length === 0) {
-    listEl.innerHTML = `<div class="text-center py-2 text-slate-400">Şu an aktif masa yok. Yeni bir masa kurabilirsin!</div>`;
+    listEl.innerHTML = `<div class="text-center py-2 text-slate-400 text-xs">Şu an aktif masa yok. Yeni bir masa kurabilirsin!</div>`;
     return;
   }
 
@@ -342,8 +407,8 @@ onValue(ref(db, "lobby"), (snap) => {
       ? "bg-purple-600 hover:bg-purple-500 text-white"
       : "bg-sky-600 hover:bg-sky-500 text-white";
     const statusBadge = isPlaying
-      ? `<span class="text-[9px] font-black bg-amber-900/80 text-amber-300 border border-amber-600 px-1.5 py-0.5 rounded">OYNANIYOR</span>`
-      : `<span class="text-[9px] font-black bg-emerald-900/80 text-emerald-300 border border-emerald-600 px-1.5 py-0.5 rounded">BEKLİYOR</span>`;
+      ? `<span class="text-[10px] font-black bg-amber-900/80 text-amber-300 border border-amber-600 px-1.5 py-0.5 rounded">OYNANIYOR</span>`
+      : `<span class="text-[10px] font-black bg-emerald-900/80 text-emerald-300 border border-emerald-600 px-1.5 py-0.5 rounded">BEKLİYOR</span>`;
 
     return `
       <div class="flex items-center justify-between bg-slate-900 px-3 py-2.5 rounded-xl border border-slate-700">
@@ -351,13 +416,13 @@ onValue(ref(db, "lobby"), (snap) => {
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="font-black text-emerald-400 tracking-wider text-sm">${esc(code)}</span>
             ${statusBadge}
-            <span class="text-[11px] font-bold text-slate-200">• ${esc(r.hostName)}</span>
+            <span class="text-xs font-bold text-slate-200">• ${esc(r.hostName)}</span>
           </div>
-          <div class="text-[10px] text-slate-400 mt-0.5">
+          <div class="text-[11px] text-slate-400 mt-0.5">
             ${r.count}/6 Oyuncu ${r.spectatorCount ? `• ${r.spectatorCount} İzleyici` : ""} • ${diffNames[r.botDifficulty] || "Normal Bot"} • ${r.durationMin > 0 ? r.durationMin + " Dk" : "Sınırsız"}
           </div>
         </div>
-        <button data-code="${esc(code)}" class="quick-join-btn ${btnClass} active:scale-95 font-black px-3.5 py-1.5 rounded-lg text-xs shrink-0">
+        <button data-code="${esc(code)}" class="quick-join-btn ${btnClass} active:scale-95 font-black px-3.5 py-2 rounded-lg text-xs shrink-0">
           ${btnLabel}
         </button>
       </div>
@@ -382,20 +447,63 @@ const JAIL_BARS_SVG = `
   </svg>
 `;
 
-const pawnSelector = document.getElementById("pawnSelector");
-PAWNS.forEach((p, idx) => {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "p-2 rounded-xl border-2 flex flex-col items-center gap-1 transition bg-slate-900 " + (idx === 0 ? "border-emerald-400 scale-105" : "border-slate-700");
-  btn.innerHTML = `<span class="text-xl">${p.icon}</span><span class="w-4 h-4 rounded" style="background:${p.color}"></span>`;
-  btn.onclick = () => {
-    selectedPawn = idx;
-    [...pawnSelector.children].forEach((c, i) => {
-      c.className = "p-2 rounded-xl border-2 flex flex-col items-center gap-1 transition bg-slate-900 " + (i === idx ? "border-emerald-400 scale-105" : "border-slate-700");
-    });
-  };
-  pawnSelector.appendChild(btn);
-});
+// Lobi Piyon & Bağımsız Renk Seçici Kurulumu
+function setupLobbyPawnAndColorPicker() {
+  const pawnSelector = document.getElementById("pawnSelector");
+  if (!pawnSelector) return;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "space-y-2.5";
+
+  const iconLabel = document.createElement("div");
+  iconLabel.className = "text-xs font-extrabold text-slate-300";
+  iconLabel.textContent = "Piyon Seç:";
+
+  const iconRow = document.createElement("div");
+  iconRow.className = "grid grid-cols-6 gap-2";
+
+  const colorLabel = document.createElement("div");
+  colorLabel.className = "text-xs font-extrabold text-slate-300";
+  colorLabel.textContent = "Piyon Rengi Seç:";
+
+  const colorRow = document.createElement("div");
+  colorRow.className = "grid grid-cols-6 gap-2";
+
+  PAWNS.forEach((p, idx) => {
+    const pBtn = document.createElement("button");
+    pBtn.type = "button";
+    pBtn.className = "p-2 rounded-xl border-2 flex items-center justify-center transition bg-slate-900 " + (idx === selectedPawn ? "border-emerald-400 scale-105" : "border-slate-700");
+    pBtn.innerHTML = `<span class="text-2xl">${p.icon}</span>`;
+    pBtn.onclick = () => {
+      selectedPawn = idx;
+      [...iconRow.children].forEach((c, i) => {
+        c.className = "p-2 rounded-xl border-2 flex items-center justify-center transition bg-slate-900 " + (i === idx ? "border-emerald-400 scale-105" : "border-slate-700");
+      });
+    };
+    iconRow.appendChild(pBtn);
+
+    const cBtn = document.createElement("button");
+    cBtn.type = "button";
+    cBtn.className = "h-9 rounded-xl border-2 flex items-center justify-center transition " + (idx === selectedColorIdx ? "border-white scale-105 ring-2 ring-emerald-400" : "border-slate-700");
+    cBtn.style.background = p.color;
+    cBtn.onclick = () => {
+      selectedColorIdx = idx;
+      [...colorRow.children].forEach((c, i) => {
+        c.className = "h-9 rounded-xl border-2 flex items-center justify-center transition " + (i === idx ? "border-white scale-105 ring-2 ring-emerald-400" : "border-slate-700");
+      });
+    };
+    colorRow.appendChild(cBtn);
+  });
+
+  pawnSelector.className = "block";
+  pawnSelector.innerHTML = "";
+  wrapper.appendChild(iconLabel);
+  wrapper.appendChild(iconRow);
+  wrapper.appendChild(colorLabel);
+  wrapper.appendChild(colorRow);
+  pawnSelector.appendChild(wrapper);
+}
+setupLobbyPawnAndColorPicker();
 
 function buildBoard() {
   const grid = document.getElementById("boardGrid");
@@ -417,7 +525,7 @@ function buildBoard() {
 
     if (isCorner) {
       if (tile.id === 0) {
-        div.innerHTML = `<div class="text-base sm:text-lg">🏁</div><div class="corner-title">BAŞLANGIÇ</div><div class="text-[8px] sm:text-[10px] font-black text-emerald-800">+20 Bin</div>`;
+        div.innerHTML = `<div class="text-base sm:text-lg">🏁</div><div class="corner-title">BAŞLANGIÇ</div><div class="text-[9px] sm:text-[11px] font-black text-emerald-800">+20 Bin</div>`;
       } else if (tile.id === 10) {
         div.innerHTML = `${JAIL_BARS_SVG}<div class="corner-title mt-0.5">KODES</div>`;
       } else if (tile.id === 20) {
@@ -435,7 +543,7 @@ function buildBoard() {
       if (isTop || isBottom) {
         contentHTML = `
           <div class="vertical-text-wrap">
-            ${iconTxt ? `<div class="text-[10px] sm:text-xs leading-none">${iconTxt}</div>` : ""}
+            ${iconTxt ? `<div class="text-[11px] sm:text-xs leading-none">${iconTxt}</div>` : ""}
             <div class="diag-title-box">
               <div class="cell-name-diagonal">${formattedLines}</div>
             </div>
@@ -477,22 +585,26 @@ function getGridCoords(id) {
 }
 
 buildBoard();
+renderDieFace(document.getElementById("die1"), 1);
+renderDieFace(document.getElementById("die2"), 1);
 checkSavedSingleGameBanner();
 
 function pushLogs(existingLogs, newLines) {
   const arr = Array.isArray(existingLogs) ? [...existingLogs] : [];
   const lines = Array.isArray(newLines) ? newLines : [newLines];
   lines.filter(Boolean).forEach(l => arr.unshift(l));
-  return arr.slice(0, 65);
+  return arr.slice(0, 85);
 }
 
 function buildInitialGameObject(hostName, isSingle, uid) {
   const botPawn = [0,1,2,3,4,5].find(i => i !== selectedPawn) ?? 1;
+  const botColor = [0,1,2,3,4,5].find(i => i !== selectedColorIdx) ?? 1;
   const players = {
     [uid]: {
       id: uid,
       name: hostName,
       pawn: selectedPawn,
+      colorIdx: selectedColorIdx,
       money: 150000,
       pos: 0,
       inJail: false,
@@ -512,6 +624,7 @@ function buildInitialGameObject(hostName, isSingle, uid) {
       id: botId,
       name: "🤖 Bot 1",
       pawn: botPawn,
+      colorIdx: botColor,
       money: 150000,
       pos: 0,
       inJail: false,
@@ -535,6 +648,8 @@ function buildInitialGameObject(hostName, isSingle, uid) {
     doublesCount: 0,
     dice: [1, 1],
     parkingPoolAmount: 0,
+    rejectedTrades: {},
+    tileStats: {},
     settings: {
       durationMin: 0,
       botDifficulty: "normal",
@@ -563,7 +678,7 @@ document.getElementById("selectSingleModeBtn").onclick = () => {
   renderState();
 };
 
-// Mod 2: Çok Oyunculu Oda Oluşturma (ensureAuth ile permission_denied korumalı)
+// Mod 2: Çok Oyunculu Oda Oluşturma
 document.getElementById("selectMultiModeBtn").onclick = guarded(async () => {
   const btn = document.getElementById("selectMultiModeBtn");
   const origHTML = btn.innerHTML;
@@ -637,15 +752,21 @@ document.getElementById("joinRoomBtn").onclick = guarded(async () => {
         });
       } else {
         const usedPawns = pList.map(p => p.pawn);
-        let chosen = selectedPawn;
-        if (usedPawns.includes(chosen)) {
-          chosen = [0,1,2,3,4,5].find(i => !usedPawns.includes(i)) ?? 0;
+        const usedColors = pList.map(p => p.colorIdx !== undefined ? p.colorIdx : p.pawn);
+        let chosenPawn = selectedPawn;
+        if (usedPawns.includes(chosenPawn)) {
+          chosenPawn = [0,1,2,3,4,5].find(i => !usedPawns.includes(i)) ?? 0;
+        }
+        let chosenColor = selectedColorIdx;
+        if (usedColors.includes(chosenColor)) {
+          chosenColor = [0,1,2,3,4,5].find(i => !usedColors.includes(i)) ?? 0;
         }
         const maxOrder = pList.reduce((m, p) => Math.max(m, p.order ?? 0), -1);
         const newPlayerObj = {
           id: uid,
           name,
-          pawn: chosen,
+          pawn: chosenPawn,
+          colorIdx: chosenColor,
           money: data.settings?.startMoney || 150000,
           pos: 0,
           inJail: false,
@@ -766,8 +887,10 @@ document.getElementById("addBotBtn").onclick = async () => {
   const list = Object.values(roomState.players || {});
   if (list.length >= 6) return alert("Maksimum 6 oyuncu olabilir.");
   const usedPawns = list.map(p => p.pawn);
+  const usedColors = list.map(p => p.colorIdx !== undefined ? p.colorIdx : p.pawn);
   const freePawn = [0,1,2,3,4,5].find(i => !usedPawns.includes(i));
-  if (freePawn === undefined) return;
+  const freeColor = [0,1,2,3,4,5].find(i => !usedColors.includes(i));
+  if (freePawn === undefined || freeColor === undefined) return;
 
   const existingNums = list.filter(p => p.isBot).map(p => parseInt(p.name.replace(/\D/g, "")) || 0);
   let nextNum = 1;
@@ -782,6 +905,7 @@ document.getElementById("addBotBtn").onclick = async () => {
       id: botId,
       name: `🤖 Bot ${nextNum}`,
       pawn: freePawn,
+      colorIdx: freeColor,
       money: startMoney,
       pos: 0,
       inJail: false,
@@ -816,6 +940,8 @@ document.getElementById("startGameBtn").onclick = guarded(async () => {
     turnEndsAt: nowMs() + TURN_DURATION_MS,
     matchEndsAt,
     parkingPoolAmount: 0,
+    rejectedTrades: {},
+    tileStats: {},
     chanceDeck: createShuffledDeck(CHANCE_CARDS.length),
     communityDeck: createShuffledDeck(COMMUNITY_CARDS.length),
     logs: pushLogs(roomState.logs, `Oyun başladı (Bot Zorluğu: ${diffLabel})! İlk sıra ${list[0].name} oyuncusunda.`)
@@ -921,6 +1047,7 @@ function renderState() {
     document.getElementById("headerRoomBadge").textContent = isSingle ? "Tek Oyuncu" : `Oda: ${currentRoom}`;
     document.getElementById("headerRoomBadge").classList.remove("hidden");
     document.getElementById("spectatorHeaderBadge").classList.toggle("hidden", !isSpectator);
+    document.getElementById("openHeatmapBtn").classList.add("hidden");
 
     document.getElementById("waitRoomCode").textContent = currentRoom;
     document.getElementById("waitPlayerCount").textContent = players.length;
@@ -942,42 +1069,79 @@ function renderState() {
     document.getElementById("addBotBtn").classList.toggle("hidden", !isHost);
     document.getElementById("startGameBtn").classList.toggle("hidden", !isHost);
 
+    // Bekleme Ekranı Bağımsız Piyon İkonu + Bağımsız Renk Seçimi
     const waitPawnEl = document.getElementById("waitPawnSelector");
+    waitPawnEl.className = "space-y-2.5";
     waitPawnEl.innerHTML = "";
     const myPlayer = roomState.players?.[myId];
+    const myColorIdx = myPlayer ? (myPlayer.colorIdx !== undefined ? myPlayer.colorIdx : myPlayer.pawn) : 0;
+
+    const iconTitle = document.createElement("div");
+    iconTitle.className = "text-xs font-extrabold text-slate-300";
+    iconTitle.textContent = "Piyonunu Seç:";
+    const iconGrid = document.createElement("div");
+    iconGrid.className = "grid grid-cols-6 gap-2";
+
+    const colorTitle = document.createElement("div");
+    colorTitle.className = "text-xs font-extrabold text-slate-300";
+    colorTitle.textContent = "Piyon Rengini Seç:";
+    const colorGrid = document.createElement("div");
+    colorGrid.className = "grid grid-cols-6 gap-2";
+
     PAWNS.forEach((p, idx) => {
-      const takenBy = players.find(pl => pl.pawn === idx && pl.id !== myId);
-      const isMine = myPlayer?.pawn === idx;
-      const btn = document.createElement("button");
-      btn.disabled = !!takenBy || isSpectator;
-      btn.className = `p-2 rounded-xl border-2 flex flex-col items-center gap-1 transition ${
-        isMine ? "border-emerald-400 bg-slate-800 scale-105" :
-        (takenBy || isSpectator) ? "border-slate-800 bg-slate-950 opacity-35 cursor-not-allowed" :
+      const pawnTakenBy = players.find(pl => pl.pawn === idx && pl.id !== myId);
+      const isMyPawn = myPlayer?.pawn === idx;
+      const pBtn = document.createElement("button");
+      pBtn.disabled = !!pawnTakenBy || isSpectator;
+      pBtn.className = `p-2 rounded-xl border-2 flex items-center justify-center transition ${
+        isMyPawn ? "border-emerald-400 bg-slate-800 scale-105" :
+        (pawnTakenBy || isSpectator) ? "border-slate-800 bg-slate-950 opacity-30 cursor-not-allowed" :
         "border-slate-700 bg-slate-900 hover:border-slate-500"
       }`;
-      btn.innerHTML = `<span class="text-xl">${p.icon}</span><span class="w-4 h-4 rounded" style="background:${p.color}"></span>`;
-      if (!takenBy && !isMine && myPlayer && !isSpectator) {
-        btn.onclick = () => patchRoomState({ [`players/${myId}/pawn`]: idx });
+      pBtn.innerHTML = `<span class="text-2xl">${p.icon}</span>`;
+      if (!pawnTakenBy && !isMyPawn && myPlayer && !isSpectator) {
+        pBtn.onclick = () => patchRoomState({ [`players/${myId}/pawn`]: idx });
       }
-      waitPawnEl.appendChild(btn);
+      iconGrid.appendChild(pBtn);
+
+      const colorTakenBy = players.find(pl => (pl.colorIdx !== undefined ? pl.colorIdx : pl.pawn) === idx && pl.id !== myId);
+      const isMyColor = myColorIdx === idx;
+      const cBtn = document.createElement("button");
+      cBtn.disabled = !!colorTakenBy || isSpectator;
+      cBtn.style.background = p.color;
+      cBtn.className = `h-9 rounded-xl border-2 flex items-center justify-center transition ${
+        isMyColor ? "border-white scale-105 ring-2 ring-emerald-400" :
+        (colorTakenBy || isSpectator) ? "border-slate-800 opacity-25 cursor-not-allowed" :
+        "border-slate-700 hover:border-white/70"
+      }`;
+      cBtn.innerHTML = isMyColor ? `<span class="text-white font-black text-sm drop-shadow">✓</span>` : "";
+      if (!colorTakenBy && !isMyColor && myPlayer && !isSpectator) {
+        cBtn.onclick = () => patchRoomState({ [`players/${myId}/colorIdx`]: idx });
+      }
+      colorGrid.appendChild(cBtn);
     });
+
+    waitPawnEl.appendChild(iconTitle);
+    waitPawnEl.appendChild(iconGrid);
+    waitPawnEl.appendChild(colorTitle);
+    waitPawnEl.appendChild(colorGrid);
 
     const listEl = document.getElementById("waitPlayersList");
     listEl.innerHTML = "";
     players.forEach(p => {
-      const pawn = PAWNS[p.pawn] || PAWNS[0];
+      const vis = getPlayerVisual(p);
       const canRemoveBot = p.isBot && isHost;
       const diffLabel = getBotProfile().label;
       const row = document.createElement("div");
-      row.className = "flex items-center justify-between bg-slate-900 px-3 py-2 rounded-xl border border-slate-700";
+      row.className = "flex items-center justify-between bg-slate-900 px-3 py-2.5 rounded-xl border border-slate-700";
       row.innerHTML = `
         <div class="flex items-center gap-2.5">
-          <span class="w-4 h-4 rounded-sm border border-white/60 shrink-0" style="background:${pawn.color}"></span>
-          <span class="text-lg">${pawn.icon}</span>
+          <span class="w-4 h-4 rounded-sm border border-white/60 shrink-0" style="background:${vis.color}"></span>
+          <span class="text-xl">${vis.icon}</span>
           <span class="font-extrabold text-sm text-white">${esc(p.name)}</span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-[11px] font-bold text-slate-400">${p.id === roomState.hostId ? "Kurucu" : (p.isBot ? `Bot (${diffLabel})` : "Hazır")}</span>
+          <span class="text-xs font-bold text-slate-400">${p.id === roomState.hostId ? "Kurucu" : (p.isBot ? `Bot (${diffLabel})` : "Hazır")}</span>
           ${canRemoveBot ? `<button class="remove-bot-btn bg-red-700 hover:bg-red-600 text-white font-black px-2 py-0.5 rounded text-xs" title="Botu Çıkar">✕</button>` : ""}
         </div>
       `;
@@ -1004,6 +1168,7 @@ function renderState() {
   document.getElementById("headerRoomBadge").classList.remove("hidden");
   document.getElementById("spectatorHeaderBadge").classList.toggle("hidden", !isSpectator);
   document.getElementById("pauseSingleBtn").classList.toggle("hidden", !isSingle);
+  document.getElementById("openHeatmapBtn").classList.remove("hidden");
   document.getElementById("connStatusWrap").classList.toggle("hidden", isSingle);
   document.getElementById("chatSectionBox").classList.toggle("hidden", isSingle);
 
@@ -1023,7 +1188,7 @@ function renderState() {
   const poolBadge = document.getElementById("parkingPoolBadge");
   if (roomState.settings?.parkingPool) {
     poolBadge.classList.remove("hidden");
-    poolBadge.textContent = `🅿️ ${(roomState.parkingPoolAmount || 0).toLocaleString("tr-TR")}`;
+    poolBadge.textContent = `🅿️ ${fmt(roomState.parkingPoolAmount || 0)}`;
   } else {
     poolBadge.classList.add("hidden");
   }
@@ -1036,30 +1201,32 @@ function renderState() {
   document.getElementById("chanceCountBadge").textContent = Array.isArray(roomState.chanceDeck) ? roomState.chanceDeck.length : 16;
   document.getElementById("commCountBadge").textContent = Array.isArray(roomState.communityDeck) ? roomState.communityDeck.length : 16;
 
-  // Üst Oyuncu Şeridi
+  // Üst Oyuncu Şeridi (Taşmayacak en büyük yazı boyutları)
   const strip = document.getElementById("playersStrip");
   strip.innerHTML = "";
   const props = roomState.properties || {};
   players.forEach((p, idx) => {
-    const pawn = PAWNS[p.pawn] || PAWNS[0];
+    const vis = getPlayerVisual(p);
     const isActive = idx === (roomState.turnIndex % players.length);
     const propCount = Object.values(props).filter(pr => pr?.owner === p.id).length;
+    const isOfflineHuman = !p.isBot && p.online === false && !p.bankrupt;
     const card = document.createElement("div");
-    card.style.borderColor = isActive ? pawn.color : "#334155";
-    card.style.background = isActive ? `${pawn.color}30` : "#1e293b";
-    card.className = `shrink-0 rounded-xl border-2 px-2.5 py-1.5 min-w-[122px] cursor-pointer transition ${p.bankrupt ? "opacity-40 grayscale" : ""}`;
+    card.style.borderColor = isActive ? vis.color : "#334155";
+    card.style.background = isActive ? `${vis.color}30` : "#1e293b";
+    card.className = `shrink-0 rounded-xl border-2 px-2.5 py-2 min-w-[132px] cursor-pointer transition ${p.bankrupt ? "opacity-40 grayscale" : ""}`;
     card.innerHTML = `
       <div class="flex items-center justify-between gap-1">
         <div class="flex items-center gap-1 min-w-0">
-          <span class="w-3 h-3 rounded-sm border border-white shrink-0" style="background:${pawn.color}"></span>
-          <span class="text-sm">${pawn.icon}</span>
-          <span class="text-[11px] font-extrabold text-white truncate max-w-[62px]">${esc(p.name)}</span>
+          <span class="w-3.5 h-3.5 rounded-sm border border-white shrink-0" style="background:${vis.color}"></span>
+          <span class="text-base leading-none">${vis.icon}</span>
+          <span class="text-xs font-extrabold text-white truncate max-w-[66px]">${esc(p.name)}</span>
+          ${isOfflineHuman ? `<span class="text-[10px] text-amber-400" title="Çevrimdışı (AI)">💤</span>` : ""}
         </div>
-        <span class="text-[9px] font-black bg-slate-950/70 text-slate-300 px-1 rounded">🏠${propCount}</span>
+        <span class="text-[11px] font-black bg-slate-950/70 text-slate-200 px-1.5 py-0.5 rounded">🏠${propCount}</span>
       </div>
-      <div class="flex items-center gap-1.5 mt-0.5">
-        <span class="text-xs font-black ${p.money < 0 ? 'text-red-400 animate-pulse' : 'text-emerald-400'}">${p.money.toLocaleString("tr-TR")}</span>
-        ${(p.jailCards || 0) > 0 ? `<span class="text-xs bg-purple-700 px-1 rounded">🎟️${p.jailCards}</span>` : ""}
+      <div class="flex items-center gap-1.5 mt-1">
+        <span class="text-sm font-black text-emerald-400">${fmt(p.money)}</span>
+        ${(p.jailCards || 0) > 0 ? `<span class="text-xs bg-purple-700 px-1.5 rounded font-bold">🎟️${p.jailCards}</span>` : ""}
       </div>
     `;
     card.onclick = () => showPlayerPropertiesModal(p);
@@ -1067,12 +1234,17 @@ function renderState() {
   });
 
   const dice = roomState.dice || [1, 1];
-  document.getElementById("die1").textContent = dice[0];
-  document.getElementById("die2").textContent = dice[1];
+  renderDieFace(document.getElementById("die1"), dice[0]);
+  renderDieFace(document.getElementById("die2"), dice[1]);
 
   const centerLogEl = document.getElementById("centerLog");
-  const recentLogs = (roomState.logs || []).slice(0, 5);
+  const recentLogs = (roomState.logs || []).slice(0, 6);
   centerLogEl.innerHTML = recentLogs.map((line, i) => `<div class="${i === 0 ? 'text-emerald-300' : ''}">• ${esc(line)}</div>`).join("");
+
+  document.querySelectorAll(".cell-active-glow").forEach(el => el.classList.remove("cell-active-glow"));
+  if (activePlayer && !activePlayer.bankrupt) {
+    document.getElementById("cell-" + activePlayer.pos)?.classList.add("cell-active-glow");
+  }
 
   const currentTile = activePlayer ? TILES[activePlayer.pos] : null;
   document.getElementById("deckChance").classList.toggle("deck-pulse", currentTile?.type === "chance");
@@ -1088,7 +1260,16 @@ function renderState() {
   startTurnCountdown(activePlayer);
   startMatchCountdown();
 
-  animateTokens(players, () => {
+  animateTokens(players, async () => {
+    if (roomState?.pendingLanding && !landingSettledLock && !isSpectator && roomState.hostId === getMyId()) {
+      landingSettledLock = true;
+      try {
+        await finalizePendingLanding();
+      } finally {
+        landingSettledLock = false;
+      }
+      return;
+    }
     handleSharedCardPopup();
     handleTransferToast();
   });
@@ -1099,17 +1280,17 @@ function renderState() {
 function showPlayerPropertiesModal(player) {
   const props = roomState?.properties || {};
   const pTiles = TILES.filter(t => props[t.id]?.owner === player.id);
-  const pawn = PAWNS[player.pawn] || PAWNS[0];
+  const vis = getPlayerVisual(player);
   const header = document.getElementById("inspectModalHeader");
-  header.style.background = pawn.color;
+  header.style.background = vis.color;
   header.innerHTML = `
-    <span>${pawn.icon} ${esc(player.name)} — Tapuları (${pTiles.length})</span>
-    <button onclick="closeModal('playerInspectModal')" class="text-white font-black px-2">✕</button>
+    <span class="text-sm">${vis.icon} ${esc(player.name)} — Tapuları (${pTiles.length})</span>
+    <button onclick="closeModal('playerInspectModal')" class="text-white font-black px-2 text-base">✕</button>
   `;
 
   const body = document.getElementById("inspectModalBody");
   if (pTiles.length === 0) {
-    body.innerHTML = `<div class="text-center py-4 text-slate-400">Bu oyuncunun henüz hiç tapusu yok.</div>`;
+    body.innerHTML = `<div class="text-center py-4 text-slate-400 text-sm">Bu oyuncunun henüz hiç tapusu yok.</div>`;
   } else {
     body.innerHTML = pTiles.map(t => {
       const pd = props[t.id];
@@ -1117,13 +1298,13 @@ function showPlayerPropertiesModal(player) {
       return `
         <div class="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-700">
           <div class="flex items-center gap-2">
-            <span class="w-3.5 h-3.5 rounded-sm border border-white/60" style="background:${GROUP_COLORS[t.group]}"></span>
+            <span class="w-4 h-4 rounded-sm border border-white/60" style="background:${GROUP_COLORS[t.group]}"></span>
             <div>
-              <div class="font-extrabold text-white">${esc(t.name)}</div>
-              <div class="text-[10px] text-slate-400">Değer: ${t.price.toLocaleString("tr-TR")} • ${hTxt}</div>
+              <div class="font-extrabold text-white text-sm">${esc(t.name)}</div>
+              <div class="text-xs text-slate-400">Değer: ${fmt(t.price)} • ${hTxt}</div>
             </div>
           </div>
-          ${pd.mortgaged ? `<span class="text-[10px] font-black bg-red-950 text-red-300 border border-red-700 px-2 py-0.5 rounded">İPOTEKLİ</span>` : `<span class="text-[10px] font-bold text-emerald-400">Aktif</span>`}
+          ${pd.mortgaged ? `<span class="text-xs font-black bg-red-950 text-red-300 border border-red-700 px-2 py-0.5 rounded">İPOTEKLİ</span>` : `<span class="text-xs font-bold text-emerald-400">Aktif</span>`}
         </div>
       `;
     }).join("");
@@ -1132,34 +1313,58 @@ function showPlayerPropertiesModal(player) {
 }
 
 function scheduleBotTurnIfNeeded(activePlayer) {
+  // Gelen takas teklifi bir bota yapılmışsa sıra kimde olursa olsun anında (400ms içinde) cevap ver!
+  const incomingTradeToBot = roomState?.pendingTrade ? roomState.players?.[roomState.pendingTrade.toId] : null;
+  if (
+    incomingTradeToBot &&
+    incomingTradeToBot.isBot &&
+    !isSinglePaused &&
+    !isSpectator &&
+    roomState.hostId === getMyId() &&
+    roomState.phase !== "ended"
+  ) {
+    const trKey = `trade_${roomState.pendingTrade.signature}_${roomState.pendingTrade.offerCash}_${roomState.pendingTrade.requestCash}`;
+    if (botScheduledForKey !== trKey) {
+      botScheduledForKey = trKey;
+      clearTimeout(botTimer);
+      botTimer = setTimeout(() => {
+        runBotTurn(incomingTradeToBot);
+      }, 400);
+    }
+    return;
+  }
+
+  const isAiControlled = activePlayer && (activePlayer.isBot || (!activePlayer.isBot && activePlayer.online === false && gameMode === "multi"));
   if (
     isSinglePaused ||
     isSpectator ||
     roomState.hostId !== getMyId() ||
-    !activePlayer ||
-    !activePlayer.isBot ||
+    !isAiControlled ||
     activePlayer.bankrupt ||
     roomState.phase === "ended" ||
-    roomState.phase === "auction"
+    roomState.phase === "auction" ||
+    roomState.phase === "moving" ||
+    roomState.pendingLanding
   ) {
     botScheduledForKey = null;
     clearTimeout(botTimer);
     return;
   }
 
-  const turnKey = `${roomState.turnIndex}_${roomState.phase}_${activePlayer.pos}_${activePlayer.money}_${activePlayer.inJail}_${roomState.doublesCount || 0}_${roomState.pendingTrade ? 1 : 0}`;
+  const debtAmt = roomState.pendingDebt?.amount || 0;
+  const turnKey = `${roomState.turnIndex}_${roomState.phase}_${activePlayer.pos}_${activePlayer.money}_${activePlayer.inJail}_${roomState.doublesCount || 0}_${roomState.pendingTrade ? 1 : 0}_${debtAmt}`;
   if (botScheduledForKey === turnKey) return;
   botScheduledForKey = turnKey;
 
   clearTimeout(botTimer);
   botTimer = setTimeout(() => {
-    if (isTokenAnimating || isSinglePaused) {
+    if (isTokenAnimating || isSinglePaused || roomState?.pendingLanding) {
       botScheduledForKey = null;
       scheduleBotTurnIfNeeded(activePlayer);
       return;
     }
     runBotTurn(activePlayer);
-  }, 2000);
+  }, activePlayer.isBot ? 1300 : 3000);
 }
 
 function startMatchCountdown() {
@@ -1212,10 +1417,10 @@ function startTurnCountdown(activePlayer) {
     const sec = Math.max(0, Math.ceil((endsAt - nowMs()) / 1000));
     badge.textContent = `⏱️ ${sec}s`;
     badge.className = sec <= 10
-      ? "bg-red-900 text-red-200 border border-red-500 rounded-lg px-1.5 py-1 text-[9px] sm:text-[10px] font-black animate-pulse"
-      : "bg-slate-900/90 text-sky-300 border border-slate-700 rounded-lg px-1.5 py-1 text-[9px] sm:text-[10px] font-black";
+      ? "bg-red-900 text-red-200 border border-red-500 rounded-lg px-2 py-1 text-xs font-black animate-pulse"
+      : "bg-slate-900/90 text-sky-300 border border-slate-700 rounded-lg px-2 py-1 text-xs font-black";
 
-    if (sec <= 0 && !isSpectator && roomState.hostId === getMyId() && !isTokenAnimating) {
+    if (sec <= 0 && !isSpectator && roomState.hostId === getMyId() && !isTokenAnimating && !roomState.pendingLanding) {
       clearInterval(turnTimerInterval);
       const tile = TILES[activePlayer.pos];
       const props = roomState.properties || {};
@@ -1226,7 +1431,12 @@ function startTurnCountdown(activePlayer) {
         if (isBuyable) await startAuction(tile);
         else await finishDecision(activePlayer);
       } else if (roomState.phase === "debt") {
-        await handlePlayerBankruptcy(activePlayer, [`⏰ ${activePlayer.name} süresi dolduğu için borcunu ödeyemedi.`], {}, roomState.debtCreditorId || null);
+        const debt = roomState.pendingDebt;
+        if (debt && activePlayer.money >= debt.amount) {
+          await payPendingDebt(activePlayer);
+        } else {
+          await handlePlayerBankruptcy(activePlayer, [`⏰ ${activePlayer.name} süresi dolduğu için borcunu ödeyemedi.`], {}, debt?.creditorId || null);
+        }
       }
     }
   }, 500);
@@ -1243,11 +1453,11 @@ function renderBoardOwnership(players) {
     if (!pData || !pData.owner) return;
     const owner = players.find(pl => pl.id === pData.owner);
     if (!owner) return;
-    const pawn = PAWNS[owner.pawn] || PAWNS[0];
+    const vis = getPlayerVisual(owner);
 
     const strip = document.createElement("div");
     strip.className = "owner-strip";
-    strip.style.background = pawn.color;
+    strip.style.background = vis.color;
 
     if (tile.id > 0 && tile.id < 10) {
       strip.style.bottom = "0"; strip.style.left = "0"; strip.style.width = "100%"; strip.style.height = "6px";
@@ -1314,15 +1524,15 @@ function animateTokens(players, onSettled) {
       return;
     }
     let el = document.getElementById("pawn-" + p.id);
-    const pawn = PAWNS[p.pawn] || PAWNS[0];
+    const vis = getPlayerVisual(p);
     if (!el) {
       el = document.createElement("div");
       el.id = "pawn-" + p.id;
       el.className = "token-pawn";
-      el.style.background = pawn.color;
-      el.textContent = pawn.icon;
       layer.appendChild(el);
     }
+    el.style.background = vis.color;
+    el.textContent = vis.icon;
 
     const prevPos = renderedPositions[p.id];
     const targetPos = p.pos;
@@ -1389,12 +1599,17 @@ function renderActionButtons(activePlayer, isMyTurn) {
   if (!activePlayer || roomState.phase === "ended") return;
 
   if (isSpectator) {
-    container.innerHTML = `<div class="text-xs font-bold text-purple-300 py-1.5">👁️ İzleyici olarak izliyorsun • Sıra: <span class="text-white font-black">${esc(activePlayer.name)}</span></div>`;
+    container.innerHTML = `<div class="text-sm font-bold text-purple-300 py-1.5">👁️ İzleyici olarak izliyorsun • Sıra: <span class="text-white font-black">${esc(activePlayer.name)}</span></div>`;
+    return;
+  }
+
+  if (roomState.phase === "moving" || roomState.pendingLanding) {
+    container.innerHTML = `<div class="text-sm font-bold text-amber-300 py-2">👣 ${esc(activePlayer.name)} ilerliyor...</div>`;
     return;
   }
 
   if (!isMyTurn) {
-    container.innerHTML = `<div class="text-xs font-bold text-slate-400 py-2">Sıra <span class="text-white font-black">${esc(activePlayer.name)}</span> oyuncusunda...</div>`;
+    container.innerHTML = `<div class="text-sm font-bold text-slate-300 py-2">Sıra <span class="text-white font-black">${esc(activePlayer.name)}</span> oyuncusunda...</div>`;
     return;
   }
 
@@ -1403,12 +1618,21 @@ function renderActionButtons(activePlayer, isMyTurn) {
   const props = roomState.properties || {};
 
   if (phase === "debt") {
-    if (activePlayer.money >= 0) {
-      container.appendChild(createBtn("✅ Borç Kapatıldı — Devam Et", "bg-emerald-600 px-6 shadow-lg", () => resolveDebtPaid(activePlayer)));
+    const debt = roomState.pendingDebt || { amount: 0, reason: "Borç", creditorId: null };
+    const creditor = debt.creditorId ? roomState.players?.[debt.creditorId] : null;
+    const creditorLabel = creditor ? `${creditor.name} oyuncusuna` : "Bankaya";
+    const missing = Math.max(0, debt.amount - activePlayer.money);
+
+    if (activePlayer.money >= debt.amount) {
+      container.appendChild(createBtn(`✅ Borcu Öde (${fmt(debt.amount)})`, "bg-emerald-600 px-6 shadow-lg", () => payPendingDebt(activePlayer)));
     } else {
-      const creditor = roomState.debtCreditorId ? roomState.players?.[roomState.debtCreditorId] : null;
-      const creditorLabel = creditor ? `${creditor.name} oyuncusuna` : "Bankaya";
-      container.innerHTML = `<div class="w-full text-center text-xs font-black text-red-400 bg-red-950/70 border border-red-700 py-2 px-3 rounded-xl">⚠️ ${esc(creditorLabel)} olan borcun için bakiyen ekside (${activePlayer.money.toLocaleString("tr-TR")})! Tapularını ipotek et/ev sat veya iflas et.</div>`;
+      container.innerHTML = `
+        <div class="w-full text-center text-sm font-black text-red-200 bg-red-950/80 border border-red-600 py-2.5 px-3 rounded-xl space-y-1">
+          <div>⚠️ ${esc(creditorLabel)} <b>${fmt(debt.amount)}</b> (${esc(debt.reason)}) ödemen gerekiyor!</div>
+          <div class="text-xs text-amber-300">Mevcut Nakit: <b>${fmt(activePlayer.money)}</b> • Eksik Tutar: <b>${fmt(missing)}</b></div>
+          <div class="text-xs text-slate-300 font-semibold">Aşağıdaki tapularından İpotek Et, Yapı/Arsa Sat veya Takas Teklif Et.</div>
+        </div>
+      `;
     }
     return;
   }
@@ -1424,7 +1648,7 @@ function renderActionButtons(activePlayer, isMyTurn) {
   } else if (phase === "decision") {
     const isBuyable = ["prop", "station", "utility"].includes(tile.type) && !props[tile.id];
     if (isBuyable && activePlayer.money >= tile.price) {
-      container.appendChild(createBtn(`Satın Al (${tile.price.toLocaleString("tr-TR")})`, "bg-emerald-600", () => buyProperty(activePlayer, tile)));
+      container.appendChild(createBtn(`Satın Al (${fmt(tile.price)})`, "bg-emerald-600", () => buyProperty(activePlayer, tile)));
     }
     if (isBuyable) {
       container.appendChild(createBtn("Almayacağım (Açık Artırma)", "bg-amber-600", () => startAuction(tile)));
@@ -1437,7 +1661,7 @@ function renderActionButtons(activePlayer, isMyTurn) {
 
 function createBtn(text, colorClass, onClick) {
   const b = document.createElement("button");
-  b.className = `${colorClass} hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-4 rounded-xl text-xs transition`;
+  b.className = `${colorClass} hover:brightness-110 active:scale-95 text-white font-black py-2.5 px-4 rounded-xl text-sm transition`;
   b.textContent = text;
   b.onclick = guarded(onClick);
   return b;
@@ -1446,13 +1670,14 @@ function createBtn(text, colorClass, onClick) {
 function makeTransferObj(fromName, toName, amount, isPositive) {
   return {
     id: Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-    text: `${fromName} ➔ ${toName}: ${amount.toLocaleString("tr-TR")}`,
+    text: `${fromName} ➔ ${toName}: ${fmt(amount)}`,
     positive: isPositive
   };
 }
 
+// 1. ADIM: Zar At ve Piyonu Hareket Ettir
 async function handleRollDice(player) {
-  if (isTokenAnimating) return;
+  if (isTokenAnimating || roomState.pendingLanding) return;
   playSfx("dice");
   const d1El = document.getElementById("die1");
   const d2El = document.getElementById("die2");
@@ -1471,32 +1696,50 @@ async function handleRollDice(player) {
 
   if (player.inJail) {
     if (isDouble) {
-      await movePlayerAndResolve(player, sum, [d1, d2], false, 0, true, [`${player.name} [${d1}+${d2}] çift attı ve Kodes'ten çıktı!`]);
+      await startPawnMovement(player, sum, [d1, d2], false, 0, true, [`🎲 ${player.name} [${d1}+${d2}] çift attı ve Kodes'ten çıktı!`]);
     } else {
       const jTurns = (player.jailTurns || 0) + 1;
       if (jTurns >= 3) {
-        const newMoney = player.money - 5000;
+        if (player.money < 5000 && (hasLiquidatableAssets(player.id, roomState.properties || {}) || Object.keys(roomState.players || {}).length > 1)) {
+          await patchRoomState({
+            dice: [d1, d2],
+            phase: "debt",
+            pendingDebt: {
+              amount: 5000,
+              creditorId: null,
+              reason: "3. Tur Zorunlu Kodes Kefaleti",
+              afterPaidAction: "jail_bail_move",
+              diceSum: sum
+            },
+            turnEndsAt: nowMs() + TURN_DURATION_MS,
+            logs: pushLogs(roomState.logs, `🎲 ${player.name} [${d1}+${d2}] attı (3. tur çift gelmedi). 5.000 kefalet için nakit bulması gerekiyor!`)
+          });
+          return;
+        }
+        const prevM = player.money;
+        const payAmt = Math.min(prevM, 5000);
+        const newMoney = prevM - payAmt;
         const jailUpdates = {
           dice: [d1, d2],
-          lastTransfer: makeTransferObj(player.name, "Banka", 5000, false),
+          lastTransfer: makeTransferObj(player.name, "Banka (Kefalet)", payAmt, false),
           [`players/${player.id}/money`]: newMoney,
           [`players/${player.id}/inJail`]: false,
           [`players/${player.id}/jailTurns`]: 0
         };
         if (roomState.settings?.parkingPool) {
-          jailUpdates["parkingPoolAmount"] = (roomState.parkingPoolAmount || 0) + 5000;
+          jailUpdates["parkingPoolAmount"] = (roomState.parkingPoolAmount || 0) + payAmt;
         }
         await patchRoomState(jailUpdates);
-        await movePlayerAndResolve({ ...player, money: newMoney, inJail: false }, sum, [d1, d2], false, 0, false, [
-          `${player.name} [${d1}+${d2}] attı (3. tur çift gelmedi).`,
-          `${player.name} zorunlu 5.000 kefalet ödeyerek Kodes'ten çıktı.`
+        await startPawnMovement({ ...player, money: newMoney, inJail: false }, sum, [d1, d2], false, 0, false, [
+          `🎲 ${player.name} [${d1}+${d2}] attı (3. tur çift gelmedi).`,
+          `💸 ${player.name} zorunlu kefalet ödedi ${fmtBal(prevM, -payAmt, newMoney)}.`
         ]);
       } else {
         await patchRoomState({
           dice: [d1, d2],
           [`players/${player.id}/jailTurns`]: jTurns
         });
-        await advanceTurn([`${player.name} [${d1}+${d2}] attı, çift gelmedi (Kodes ${jTurns}/3).`]);
+        await advanceTurn([`🎲 ${player.name} [${d1}+${d2}] attı, çift gelmedi (Kodes ${jTurns}/3).`]);
       }
     }
     return;
@@ -1515,36 +1758,69 @@ async function handleRollDice(player) {
     return;
   }
 
-  await movePlayerAndResolve(player, sum, [d1, d2], isDouble, doublesCount, false, []);
+  await startPawnMovement(player, sum, [d1, d2], isDouble, doublesCount, false, []);
 }
 
-async function movePlayerAndResolve(player, steps, diceArr, isDouble, doublesCount, freedFromJail, extraLogs = []) {
-  let newPos = (player.pos + steps) % 40;
-  let passedGo = (player.pos + steps) >= 40;
-  const goBonus = (newPos === 0 && roomState.settings?.doubleGo) ? 40000 : 20000;
-  let newMoney = player.money + (passedGo ? goBonus : 0);
-  let stepLogs = [...extraLogs];
+async function startPawnMovement(player, steps, diceArr, isDouble, doublesCount, freedFromJail, extraLogs = []) {
+  const newPos = (player.pos + steps) % 40;
+  const passedGo = (player.pos + steps) >= 40;
+  const stepLogs = [...extraLogs, `🎲 ${player.name} [${diceArr[0]}+${diceArr[1]}=${steps}] attı ve ${TILES[newPos].name} karesine ilerliyor.`];
 
-  stepLogs.push(`${player.name} [${diceArr[0]}+${diceArr[1]}=${steps}] attı.`);
-  const updates = {};
-  updates["dice"] = diceArr;
-  updates["doublesCount"] = doublesCount;
-  updates["moveDir"] = 1;
-  updates["debtCreditorId"] = null;
-
-  if (passedGo) {
-    stepLogs.push(goBonus === 40000
-      ? `🏁 ${player.name} tam Başlangıç karesinde durdu (+40.000 Çift Maaş)!`
-      : `${player.name} Başlangıç noktasından geçti (+20.000).`);
-    updates["lastTransfer"] = makeTransferObj("Banka", player.name, goBonus, true);
-  }
+  const updates = {
+    dice: diceArr,
+    doublesCount,
+    moveDir: 1,
+    phase: "moving",
+    [`players/${player.id}/pos`]: newPos,
+    pendingLanding: {
+      playerId: player.id,
+      targetPos: newPos,
+      passedGo,
+      diceSteps: steps,
+      isDouble,
+      rentMultiplier: 1,
+      extraLogs: []
+    },
+    logs: pushLogs(roomState.logs, stepLogs)
+  };
 
   if (freedFromJail) {
     updates[`players/${player.id}/inJail`] = false;
     updates[`players/${player.id}/jailTurns`] = 0;
   }
 
-  await resolveLandingTile(player, newPos, newMoney, steps, isDouble, stepLogs, updates, 1);
+  await patchRoomState(updates);
+}
+
+// 2. ADIM: Piyon Hareketi Bittikten Sonra Çalışan İniş & Ödeme Çözümleyici
+async function finalizePendingLanding() {
+  const pl = roomState?.pendingLanding;
+  if (!pl) return;
+  const player = roomState.players?.[pl.playerId];
+  if (!player || player.bankrupt) {
+    await patchRoomState({ pendingLanding: null });
+    return;
+  }
+
+  let money = player.money;
+  const stepLogs = [...(pl.extraLogs || [])];
+  const updates = { pendingLanding: null };
+
+  const currVisits = roomState.tileStats?.[pl.targetPos]?.visits || 0;
+  updates[`tileStats/${pl.targetPos}/visits`] = currVisits + 1;
+
+  if (pl.passedGo) {
+    const goBonus = (pl.targetPos === 0 && roomState.settings?.doubleGo) ? 40000 : 20000;
+    const prevM = money;
+    money += goBonus;
+    updates[`players/${player.id}/money`] = money;
+    updates["lastTransfer"] = makeTransferObj("Banka (Maaş)", player.name, goBonus, true);
+    stepLogs.push(goBonus === 40000
+      ? `🏁 ${player.name} tam Başlangıç'ta durdu, 2x maaş aldı ${fmtBal(prevM, goBonus, money)}.`
+      : `🏁 ${player.name} Başlangıç'tan geçti, maaş aldı ${fmtBal(prevM, goBonus, money)}.`);
+  }
+
+  await resolveLandingTile({ ...player, money }, pl.targetPos, money, pl.diceSteps, pl.isDouble, stepLogs, updates, pl.rentMultiplier || 1);
 }
 
 function drawNextCardFromDeck(type, updates) {
@@ -1562,7 +1838,6 @@ function drawNextCardFromDeck(type, updates) {
 async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, isDouble, stepLogs, updates, rentMultiplier = 1) {
   let pos = targetPos;
   let money = currentMoney;
-  let creditorId = updates["debtCreditorId"] || null;
   const tile = TILES[pos];
   const props = roomState.properties || {};
   const useParkingPool = !!roomState.settings?.parkingPool;
@@ -1573,19 +1848,20 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
 
   if (tile.type === "parking") {
     if (useParkingPool && poolAcc > 0) {
+      const prevM = money;
       money += poolAcc;
       updates[`players/${player.id}/money`] = money;
       updates["parkingPoolAmount"] = 0;
       updates["lastTransfer"] = makeTransferObj("Otopark Havuzu", player.name, poolAcc, true);
-      stepLogs.push(`🅿️ ${player.name} Ücretsiz Otopark'ta biriken ${poolAcc.toLocaleString("tr-TR")} vergi havuzunu kazandı!`);
+      stepLogs.push(`🅿️ ${player.name} Otopark havuzunu kazandı ${fmtBal(prevM, poolAcc, money)}!`);
     } else {
-      stepLogs.push(`${player.name}, ${tile.name} karesine geldi.`);
+      stepLogs.push(`🅿️ ${player.name}, ${tile.name} karesinde dinleniyor.`);
     }
   } else if (tile.type === "chance" || tile.type === "community") {
     const card = drawNextCardFromDeck(tile.type, updates);
     const cardTitle = tile.type === "chance" ? "❓ ŞANS KARTI" : "📦 KAMU FONU";
 
-    stepLogs.push(`${player.name}, ${tile.name} karesine geldi: "${card.text}"`);
+    stepLogs.push(`🃏 ${player.name}, ${tile.name} kartı çekti: "${card.text}"`);
     updates["lastCard"] = {
       id: Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       drawer: player.name,
@@ -1595,83 +1871,112 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
     };
 
     if (card.action === "money") {
-      money += card.amount;
-      updates[`players/${player.id}/money`] = money;
-      if (card.amount < 0 && useParkingPool) {
-        poolAcc += Math.abs(card.amount);
-        updates["parkingPoolAmount"] = poolAcc;
+      if (card.amount >= 0) {
+        const prevM = money;
+        money += card.amount;
+        updates[`players/${player.id}/money`] = money;
+        updates["lastTransfer"] = makeTransferObj("Banka", player.name, card.amount, true);
+        stepLogs.push(`💵 ${player.name} kart geliri aldı ${fmtBal(prevM, card.amount, money)}.`);
+      } else {
+        const owe = Math.abs(card.amount);
+        if (money < owe) {
+          await triggerDebtPhase(player, money, owe, null, card.text, isDouble, stepLogs, updates, useParkingPool);
+          return;
+        }
+        const prevM = money;
+        money -= owe;
+        updates[`players/${player.id}/money`] = money;
+        if (useParkingPool) {
+          poolAcc += owe;
+          updates["parkingPoolAmount"] = poolAcc;
+        }
+        updates["lastTransfer"] = makeTransferObj(player.name, useParkingPool ? "Otopark Havuzu" : "Banka", owe, false);
+        stepLogs.push(`💸 ${player.name} kart cezası ödedi ${fmtBal(prevM, -owe, money)}.`);
       }
-      updates["lastTransfer"] = card.amount >= 0
-        ? makeTransferObj("Banka", player.name, card.amount, true)
-        : makeTransferObj(player.name, useParkingPool ? "Otopark Havuzu" : "Banka", Math.abs(card.amount), false);
     } else if (card.action === "jailcard") {
       updates[`players/${player.id}/jailCards`] = (player.jailCards || 0) + 1;
+      stepLogs.push(`🎟️ ${player.name} 1 adet Kodes Çıkış Kartı kazandı.`);
     } else if (card.action === "jail") {
       playSfx("jail");
       updates[`players/${player.id}/pos`] = 10;
       updates[`players/${player.id}/inJail`] = true;
       updates[`players/${player.id}/jailTurns`] = 0;
-      updates["logs"] = pushLogs(roomState.logs, stepLogs);
+      updates["logs"] = pushLogs(roomState.logs, [...stepLogs, `🚨 ${player.name} doğrudan Kodes'e gönderildi!`]);
       await patchRoomState(updates);
       await advanceTurn([]);
       return;
     } else if (card.action === "move") {
+      const passedGo = card.target < pos && card.target !== 10;
       updates["moveDir"] = 1;
-      if (card.target < pos && card.target !== 10) {
-        const goBonus = (card.target === 0 && roomState.settings?.doubleGo) ? 40000 : 20000;
-        money += goBonus;
-        stepLogs.push(`${player.name} Başlangıç noktasından geçti (+${goBonus.toLocaleString("tr-TR")}).`);
-        updates["lastTransfer"] = makeTransferObj("Banka", player.name, goBonus, true);
-      }
-      await resolveLandingTile(player, card.target, money, diceSteps, isDouble, stepLogs, updates, 1);
+      updates["phase"] = "moving";
+      updates[`players/${player.id}/pos`] = card.target;
+      updates["pendingLanding"] = {
+        playerId: player.id,
+        targetPos: card.target,
+        passedGo,
+        diceSteps,
+        isDouble,
+        rentMultiplier: 1,
+        extraLogs: []
+      };
+      updates["logs"] = pushLogs(roomState.logs, stepLogs);
+      await patchRoomState(updates);
       return;
     } else if (card.action === "back") {
-      updates["moveDir"] = -1;
       const backPos = (pos - card.steps + 40) % 40;
-      await resolveLandingTile(player, backPos, money, diceSteps, isDouble, stepLogs, updates, 1);
+      updates["moveDir"] = -1;
+      updates["phase"] = "moving";
+      updates[`players/${player.id}/pos`] = backPos;
+      updates["pendingLanding"] = {
+        playerId: player.id,
+        targetPos: backPos,
+        passedGo: false,
+        diceSteps,
+        isDouble,
+        rentMultiplier: 1,
+        extraLogs: []
+      };
+      updates["logs"] = pushLogs(roomState.logs, stepLogs);
+      await patchRoomState(updates);
       return;
     } else if (card.action === "nearest_station") {
-      updates["moveDir"] = 1;
       const stations = [5, 15, 25, 35];
       const nextSt = stations.find(s => s > pos) ?? stations[0];
-      if (nextSt < pos) {
-        money += 20000;
-        stepLogs.push(`${player.name} Başlangıç noktasından geçti (+20.000).`);
-      }
-      await resolveLandingTile(player, nextSt, money, diceSteps, isDouble, stepLogs, updates, 2);
+      const passedGo = nextSt < pos;
+      updates["moveDir"] = 1;
+      updates["phase"] = "moving";
+      updates[`players/${player.id}/pos`] = nextSt;
+      updates["pendingLanding"] = {
+        playerId: player.id,
+        targetPos: nextSt,
+        passedGo,
+        diceSteps,
+        isDouble,
+        rentMultiplier: 2,
+        extraLogs: []
+      };
+      updates["logs"] = pushLogs(roomState.logs, stepLogs);
+      await patchRoomState(updates);
       return;
     } else if (card.action === "nearest_utility") {
-      updates["moveDir"] = 1;
       const utils = [12, 28];
       const nextUt = utils.find(u => u > pos) ?? utils[0];
-      if (nextUt < pos) {
-        money += 20000;
-        stepLogs.push(`${player.name} Başlangıç noktasından geçti (+20.000).`);
-      }
-      const utilTile = TILES[nextUt];
-      const utilProp = props[nextUt];
+      const passedGo = nextUt < pos;
+      updates["moveDir"] = 1;
+      updates["phase"] = "moving";
       updates[`players/${player.id}/pos`] = nextUt;
-      if (!utilProp) {
-        updates[`players/${player.id}/money`] = money;
-        updates["phase"] = "decision";
-        updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
-        updates["canRollAgain"] = isDouble;
-        updates["logs"] = pushLogs(roomState.logs, stepLogs);
-        await patchRoomState(updates);
-        return;
-      } else if (utilProp.owner !== player.id && !utilProp.mortgaged) {
-        const owner = roomState.players[utilProp.owner];
-        const cardDice = (Math.floor(Math.random() * 6) + 1) + (Math.floor(Math.random() * 6) + 1);
-        const utilRent = cardDice * 1000;
-        money -= utilRent;
-        creditorId = owner.id;
-        updates["debtCreditorId"] = creditorId;
-        updates[`players/${player.id}/money`] = money;
-        updates[`players/${owner.id}/money`] = owner.money + utilRent;
-        updates[`players/${owner.id}/rentEarned`] = (owner.rentEarned || 0) + utilRent;
-        updates["lastTransfer"] = makeTransferObj(player.name, owner.name, utilRent, false);
-        stepLogs.push(`${player.name}, ${utilTile.name} için [${cardDice}x1000=${utilRent.toLocaleString("tr-TR")}] kira ödedi.`);
-      }
+      updates["pendingLanding"] = {
+        playerId: player.id,
+        targetPos: nextUt,
+        passedGo,
+        diceSteps,
+        isDouble,
+        rentMultiplier: 1000,
+        extraLogs: []
+      };
+      updates["logs"] = pushLogs(roomState.logs, stepLogs);
+      await patchRoomState(updates);
+      return;
     } else if (card.action === "repairs") {
       let totalRepair = 0;
       Object.values(props).forEach(p => {
@@ -1679,35 +1984,45 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
           totalRepair += p.houses === 5 ? card.perHotel : p.houses * card.perHouse;
         }
       });
-      money -= totalRepair;
-      updates[`players/${player.id}/money`] = money;
       if (totalRepair > 0) {
+        if (money < totalRepair) {
+          await triggerDebtPhase(player, money, totalRepair, null, "Yapı Tamirat Vergisi", isDouble, stepLogs, updates, useParkingPool);
+          return;
+        }
+        const prevM = money;
+        money -= totalRepair;
+        updates[`players/${player.id}/money`] = money;
         if (useParkingPool) {
           poolAcc += totalRepair;
           updates["parkingPoolAmount"] = poolAcc;
         }
         updates["lastTransfer"] = makeTransferObj(player.name, useParkingPool ? "Otopark Havuzu" : "Banka (Tamirat)", totalRepair, false);
+        stepLogs.push(`🛠️ ${player.name} tamirat ödedi ${fmtBal(prevM, -totalRepair, money)}.`);
       }
-      stepLogs.push(`${player.name} yapı tamiratı için ${totalRepair.toLocaleString("tr-TR")} ödedi.`);
     } else if (card.action === "pay_all") {
       const others = getOrderedPlayers().filter(p => p.id !== player.id && !p.bankrupt);
-      let paidCount = 0;
+      const totalOwe = others.length * card.amount;
+      if (totalOwe > 0 && money < totalOwe) {
+        await triggerDebtPhase(player, money, totalOwe, null, "Diğer Oyunculara Ödeme", isDouble, stepLogs, updates, false, true);
+        return;
+      }
+      let prevM = money;
       others.forEach(o => {
-        if (money >= card.amount) {
-          money -= card.amount;
-          updates[`players/${o.id}/money`] = o.money + card.amount;
-          paidCount++;
-        } else {
-          money -= card.amount;
-        }
+        const oPrev = o.money;
+        const oNew = oPrev + card.amount;
+        money -= card.amount;
+        updates[`players/${o.id}/money`] = oNew;
+        stepLogs.push(`💸 ${player.name} ➔ ${o.name}: ${fmt(card.amount)} (${o.name}: ${fmtBal(oPrev, card.amount, oNew)})`);
       });
       updates[`players/${player.id}/money`] = money;
-      const actualPaid = paidCount * card.amount;
-      if (actualPaid > 0) updates["lastTransfer"] = makeTransferObj(player.name, "Diğer Oyuncular", actualPaid, false);
-      stepLogs.push(`${player.name} diğer oyunculara toplam ${actualPaid.toLocaleString("tr-TR")} ödedi.`);
+      if (totalOwe > 0) {
+        updates["lastTransfer"] = makeTransferObj(player.name, "Diğer Oyuncular", totalOwe, false);
+        stepLogs.push(`📉 ${player.name} toplam ödeme ${fmtBal(prevM, -totalOwe, money)}.`);
+      }
     } else if (card.action === "collect_all") {
       const others = getOrderedPlayers().filter(p => p.id !== player.id && !p.bankrupt);
       let collectedTotal = 0;
+      const prevM = money;
       others.forEach(o => {
         const pay = Math.min(Math.max(0, o.money), card.amount);
         updates[`players/${o.id}/money`] = o.money - pay;
@@ -1715,20 +2030,27 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
       });
       money += collectedTotal;
       updates[`players/${player.id}/money`] = money;
-      if (collectedTotal > 0) updates["lastTransfer"] = makeTransferObj("Diğer Oyuncular", player.name, collectedTotal, true);
-      stepLogs.push(`${player.name} diğer oyunculardan toplam ${collectedTotal.toLocaleString("tr-TR")} topladı.`);
+      if (collectedTotal > 0) {
+        updates["lastTransfer"] = makeTransferObj("Diğer Oyuncular", player.name, collectedTotal, true);
+        stepLogs.push(`🎂 ${player.name} doğum günü hediyesi topladı ${fmtBal(prevM, collectedTotal, money)}.`);
+      }
     }
   } else if (tile.type === "gotojail") {
     playSfx("jail");
     updates[`players/${player.id}/pos`] = 10;
     updates[`players/${player.id}/inJail`] = true;
     updates[`players/${player.id}/jailTurns`] = 0;
-    stepLogs.push(`${player.name} Kodes'e girdi!`);
+    stepLogs.push(`🚨 ${player.name} Kodes'e girdi!`);
     updates["logs"] = pushLogs(roomState.logs, stepLogs);
     await patchRoomState(updates);
     await advanceTurn([]);
     return;
   } else if (tile.type === "tax") {
+    if (money < tile.amount) {
+      await triggerDebtPhase(player, money, tile.amount, null, tile.name, isDouble, stepLogs, updates, useParkingPool);
+      return;
+    }
+    const prevM = money;
     money -= tile.amount;
     updates[`players/${player.id}/money`] = money;
     if (useParkingPool) {
@@ -1736,11 +2058,11 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
       updates["parkingPoolAmount"] = poolAcc;
     }
     updates["lastTransfer"] = makeTransferObj(player.name, useParkingPool ? "Otopark Havuzu" : "Vergi Dairesi", tile.amount, false);
-    stepLogs.push(`${player.name}, ${tile.name} ödedi (-${tile.amount.toLocaleString("tr-TR")}).`);
+    stepLogs.push(`🧾 ${player.name}, ${tile.name} ödedi ${fmtBal(prevM, -tile.amount, money)}.`);
   } else if (["prop", "station", "utility"].includes(tile.type)) {
     const propState = props[tile.id];
     if (!propState) {
-      stepLogs.push(`${player.name}, ${tile.name} karesine geldi (Satılık: ${tile.price.toLocaleString("tr-TR")}).`);
+      stepLogs.push(`🏠 ${player.name}, ${tile.name} karesine geldi (Satılık: ${fmt(tile.price)}).`);
       updates["phase"] = "decision";
       updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
       updates["canRollAgain"] = isDouble;
@@ -1750,134 +2072,156 @@ async function resolveLandingTile(player, targetPos, currentMoney, diceSteps, is
     } else if (propState.owner !== player.id && !propState.mortgaged) {
       const owner = roomState.players[propState.owner];
       if (owner && !owner.bankrupt) {
-        const rent = calculateRent(tile, propState, props, diceSteps) * rentMultiplier;
+        let rent = 0;
+        if (tile.type === "utility" && rentMultiplier === 1000) {
+          const cardDice = (Math.floor(Math.random() * 6) + 1) + (Math.floor(Math.random() * 6) + 1);
+          rent = cardDice * 1000;
+        } else {
+          rent = calculateRent(tile, propState, props, diceSteps) * rentMultiplier;
+        }
+
+        if (money < rent) {
+          await triggerDebtPhase(player, money, rent, owner.id, `${tile.name} Kirası`, isDouble, stepLogs, updates, false, false, tile.id);
+          return;
+        }
+
+        const payerPrev = money;
+        const ownerPrev = owner.money;
         money -= rent;
-        creditorId = owner.id;
-        updates["debtCreditorId"] = creditorId;
+        const ownerNew = ownerPrev + rent;
+
         updates[`players/${player.id}/money`] = money;
-        updates[`players/${owner.id}/money`] = owner.money + rent;
+        updates[`players/${owner.id}/money`] = ownerNew;
         updates[`players/${owner.id}/rentEarned`] = (owner.rentEarned || 0) + rent;
+        updates[`tileStats/${tile.id}/rentTotal`] = (roomState.tileStats?.[tile.id]?.rentTotal || 0) + rent;
         updates["lastTransfer"] = makeTransferObj(player.name, owner.name, rent, false);
-        stepLogs.push(`${player.name}, ${tile.name} kirası olarak ${owner.name} oyuncusuna ${rent.toLocaleString("tr-TR")} ödedi.`);
+        stepLogs.push(
+          `💸 ${player.name} ➔ ${owner.name} (${tile.name} kirası: ${fmt(rent)}) | ${player.name}: ${fmtBal(payerPrev, -rent, money)} | ${owner.name}: ${fmtBal(ownerPrev, rent, ownerNew)}`
+        );
       }
     } else {
-      stepLogs.push(`${player.name}, ${tile.name} karesine geldi.`);
+      stepLogs.push(`📍 ${player.name}, ${tile.name} karesine geldi.`);
     }
   } else {
-    stepLogs.push(`${player.name}, ${tile.name} karesine geldi.`);
-  }
-
-  if (money < 0) {
-    if (player.isBot) {
-      const raised = tryBotLiquidateDebt(player.id, money, props, updates, stepLogs);
-      if (raised < 0) {
-        await handlePlayerBankruptcy({ ...player, money: raised }, stepLogs, updates, creditorId);
-        return;
-      }
-    } else {
-      const canRaiseCash = hasLiquidatableAssets(player.id, props);
-      if (canRaiseCash) {
-        stepLogs.push(`⚠️ ${player.name} bakiyesi eksiye düştü! Borcunu kapatmak için mülk ipotek etmeli veya ev satmalı.`);
-        updates["phase"] = "debt";
-        updates["debtCreditorId"] = creditorId;
-        updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
-        updates["canRollAgain"] = isDouble;
-        updates["logs"] = pushLogs(roomState.logs, stepLogs);
-        await patchRoomState(updates);
-        return;
-      } else {
-        await handlePlayerBankruptcy({ ...player, money }, stepLogs, updates, creditorId);
-        return;
-      }
-    }
+    stepLogs.push(`📍 ${player.name}, ${tile.name} karesine geldi.`);
   }
 
   if (isDouble) {
-    stepLogs.push(`${player.name} çift zar attığı için tekrar zar atacak.`);
+    stepLogs.push(`🎲 ${player.name} çift zar attığı için tekrar zar atacak.`);
     updates["phase"] = "roll";
-    updates["debtCreditorId"] = null;
+    updates["pendingDebt"] = null;
     updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
     updates["canRollAgain"] = false;
     updates["logs"] = pushLogs(roomState.logs, stepLogs);
     await patchRoomState(updates);
   } else {
-    updates["debtCreditorId"] = null;
+    updates["pendingDebt"] = null;
     updates["logs"] = pushLogs(roomState.logs, stepLogs);
     await patchRoomState(updates);
     await advanceTurn([]);
   }
 }
 
-function tryBotLiquidateDebt(botId, currentMoney, props, updates, stepLogs) {
-  let cash = currentMoney;
-  const botName = roomState.players[botId]?.name || "Bot";
-  const tempProps = cloneObj(props);
+async function triggerDebtPhase(player, currentCash, debtAmount, creditorId, reason, isDouble, stepLogs, updates, toParkingPool = false, isPayAll = false, rentTileId = null) {
+  const missing = debtAmount - currentCash;
+  const creditor = creditorId ? roomState.players?.[creditorId] : null;
+  const targetLabel = creditor ? `${creditor.name} oyuncusuna` : "Bankaya";
 
-  for (const t of TILES) {
-    if (cash >= 0) break;
-    const p = tempProps[t.id];
-    if (p && p.owner === botId && !p.mortgaged && (p.houses || 0) === 0) {
-      const groupHasBuildings = t.type === "prop" && TILES.filter(gt => gt.group === t.group).some(gt => (tempProps[gt.id]?.houses || 0) > 0);
-      if (groupHasBuildings) continue;
-      const val = t.price / 2;
-      cash += val;
-      p.mortgaged = true;
-      updates[`properties/${t.id}/mortgaged`] = true;
-      stepLogs.push(`🤖 ${botName} borcunu ödemek için ${t.name} tapusunu ipotek ettirdi (+${val.toLocaleString("tr-TR")}).`);
+  stepLogs.push(
+    `⚠️ ${player.name}, ${targetLabel} ödemesi gereken ${fmt(debtAmount)} (${reason}) için ${fmt(missing)} eksik nakde sahip (Mevcut: ${fmt(currentCash)}). İpotek, satış veya takas ile nakit bulmalı!`
+  );
+
+  updates["phase"] = "debt";
+  updates["pendingDebt"] = {
+    amount: debtAmount,
+    creditorId: creditorId || null,
+    reason,
+    toParkingPool: !!toParkingPool,
+    isPayAll: !!isPayAll,
+    rentTileId: rentTileId ?? null
+  };
+  updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
+  updates["canRollAgain"] = isDouble;
+  updates["logs"] = pushLogs(roomState.logs, stepLogs);
+  await patchRoomState(updates);
+}
+
+async function payPendingDebt(player) {
+  const debt = roomState.pendingDebt;
+  if (!debt || player.money < debt.amount) return;
+
+  playSfx("pay");
+  const payerPrev = player.money;
+  const payerNew = payerPrev - debt.amount;
+  const updates = {
+    [`players/${player.id}/money`]: payerNew,
+    pendingDebt: null
+  };
+  const logs = [];
+
+  if (debt.afterPaidAction === "jail_bail_move") {
+    updates[`players/${player.id}/inJail`] = false;
+    updates[`players/${player.id}/jailTurns`] = 0;
+    if (roomState.settings?.parkingPool) {
+      updates["parkingPoolAmount"] = (roomState.parkingPoolAmount || 0) + debt.amount;
     }
+    updates["lastTransfer"] = makeTransferObj(player.name, "Banka (Kefalet)", debt.amount, false);
+    updates["logs"] = pushLogs(roomState.logs, `✅ ${player.name} zorunlu kefaleti ödedi ${fmtBal(payerPrev, -debt.amount, payerNew)}.`);
+    await patchRoomState(updates);
+    await startPawnMovement({ ...player, money: payerNew, inJail: false }, debt.diceSum || 2, roomState.dice || [1, 1], false, 0, false, []);
+    return;
   }
 
-  for (const t of TILES) {
-    if (cash >= 0) break;
-    const p = tempProps[t.id];
-    while (cash < 0 && p && p.owner === botId && (p.houses || 0) > 0) {
-      const refund = (t.houseCost || 0) / 2;
-      cash += refund;
-      p.houses -= 1;
-      updates[`properties/${t.id}/houses`] = p.houses;
-      stepLogs.push(`🤖 ${botName}, ${t.name} üzerindeki yapıyı sattı (+${refund.toLocaleString("tr-TR")}).`);
+  if (debt.isPayAll) {
+    const others = getOrderedPlayers().filter(p => p.id !== player.id && !p.bankrupt);
+    const perPlayer = Math.floor(debt.amount / Math.max(1, others.length));
+    others.forEach(o => {
+      const oPrev = o.money;
+      const oNew = oPrev + perPlayer;
+      updates[`players/${o.id}/money`] = oNew;
+      logs.push(`💸 ${player.name} ➔ ${o.name}: ${fmt(perPlayer)} (${o.name}: ${fmtBal(oPrev, perPlayer, oNew)})`);
+    });
+    updates["lastTransfer"] = makeTransferObj(player.name, "Diğer Oyuncular", debt.amount, false);
+    logs.push(`✅ ${player.name} borcunu kapattı ${fmtBal(payerPrev, -debt.amount, payerNew)}.`);
+  } else if (debt.creditorId && roomState.players?.[debt.creditorId]) {
+    const owner = roomState.players[debt.creditorId];
+    const ownerPrev = owner.money;
+    const ownerNew = ownerPrev + debt.amount;
+    updates[`players/${owner.id}/money`] = ownerNew;
+    updates[`players/${owner.id}/rentEarned`] = (owner.rentEarned || 0) + debt.amount;
+    if (debt.rentTileId !== null && debt.rentTileId !== undefined) {
+      updates[`tileStats/${debt.rentTileId}/rentTotal`] = (roomState.tileStats?.[debt.rentTileId]?.rentTotal || 0) + debt.amount;
     }
+    updates["lastTransfer"] = makeTransferObj(player.name, owner.name, debt.amount, false);
+    logs.push(
+      `✅ ${player.name} ➔ ${owner.name} (${debt.reason}: ${fmt(debt.amount)}) ödedi | ${player.name}: ${fmtBal(payerPrev, -debt.amount, payerNew)} | ${owner.name}: ${fmtBal(ownerPrev, debt.amount, ownerNew)}`
+    );
+  } else {
+    if (debt.toParkingPool && roomState.settings?.parkingPool) {
+      updates["parkingPoolAmount"] = (roomState.parkingPoolAmount || 0) + debt.amount;
+    }
+    updates["lastTransfer"] = makeTransferObj(player.name, debt.toParkingPool ? "Otopark Havuzu" : "Banka", debt.amount, false);
+    logs.push(`✅ ${player.name}, ${debt.reason} borcunu ödedi ${fmtBal(payerPrev, -debt.amount, payerNew)}.`);
   }
 
-  for (const t of TILES) {
-    if (cash >= 0) break;
-    const p = tempProps[t.id];
-    if (p && p.owner === botId && !p.mortgaged && (p.houses || 0) === 0) {
-      const groupHasBuildings = t.type === "prop" && TILES.filter(gt => gt.group === t.group).some(gt => (tempProps[gt.id]?.houses || 0) > 0);
-      if (groupHasBuildings) continue;
-      const val = t.price / 2;
-      cash += val;
-      p.mortgaged = true;
-      updates[`properties/${t.id}/mortgaged`] = true;
-      stepLogs.push(`🤖 ${botName} borcunu ödemek için ${t.name} tapusunu ipotek ettirdi (+${val.toLocaleString("tr-TR")}).`);
-    }
+  if (roomState.canRollAgain && !player.inJail) {
+    updates["phase"] = "roll";
+    updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
+    updates["canRollAgain"] = false;
+    updates["logs"] = pushLogs(roomState.logs, [...logs, `🎲 ${player.name} çift zar hakkıyla tekrar zar atıyor.`]);
+    await patchRoomState(updates);
+  } else {
+    updates["logs"] = pushLogs(roomState.logs, logs);
+    await patchRoomState(updates);
+    await advanceTurn([]);
   }
-
-  updates[`players/${botId}/money`] = cash;
-  return cash;
 }
 
 function hasLiquidatableAssets(playerId, allProps) {
   return Object.keys(allProps).some(tid => {
     const p = allProps[tid];
-    return p && p.owner === playerId && (!p.mortgaged || (p.houses || 0) > 0);
+    return p && p.owner === playerId;
   });
-}
-
-async function resolveDebtPaid(player) {
-  if (player.money < 0) return;
-  if (roomState.canRollAgain && !player.inJail) {
-    await patchRoomState({
-      phase: "roll",
-      debtCreditorId: null,
-      turnEndsAt: nowMs() + TURN_DURATION_MS,
-      canRollAgain: false,
-      logs: pushLogs(roomState.logs, `${player.name} borcunu kapattı ve çift zar hakkıyla devam ediyor.`)
-    });
-  } else {
-    await patchRoomState({ debtCreditorId: null });
-    await advanceTurn([`${player.name} borcunu kapattı.`]);
-  }
 }
 
 function calculateRent(tile, propState, allProps, diceSum) {
@@ -1929,14 +2273,16 @@ function canSellEvenly(tile, allProps) {
 async function buyProperty(player, tile) {
   if (player.money < tile.price) return;
   playSfx("coin");
+  const prevM = player.money;
+  const nextM = prevM - tile.price;
   const updates = {};
-  updates[`players/${player.id}/money`] = player.money - tile.price;
+  updates[`players/${player.id}/money`] = nextM;
   updates[`properties/${tile.id}`] = { owner: player.id, houses: 0, mortgaged: false };
   updates["lastTransfer"] = makeTransferObj(player.name, "Banka (Tapu)", tile.price, true);
-  const logLine = `${player.name}, ${tile.name} tapusunu ${tile.price.toLocaleString("tr-TR")} karşılığında satın aldı.`;
+  const logLine = `📜 ${player.name}, ${tile.name} tapusunu satın aldı ${fmtBal(prevM, -tile.price, nextM)}.`;
   updates["logs"] = pushLogs(roomState.logs, logLine);
   await patchRoomState(updates);
-  await finishDecision({ ...player, money: player.money - tile.price });
+  await finishDecision({ ...player, money: nextM });
 }
 
 async function finishDecision(player) {
@@ -1945,16 +2291,17 @@ async function finishDecision(player) {
       phase: "roll",
       turnEndsAt: nowMs() + TURN_DURATION_MS,
       canRollAgain: false,
-      logs: pushLogs(roomState.logs, `${player.name} çift zar hakkıyla tekrar zar atıyor.`)
+      logs: pushLogs(roomState.logs, `🎲 ${player.name} çift zar hakkıyla tekrar zar atıyor.`)
     });
   } else {
     await advanceTurn([]);
   }
 }
 
-// Canlı Açık Artırma
+// Canlı Açık Artırma (Botlar 2 saniyeden uzun beklemeden hızlı teklif verir)
 async function startAuction(tile) {
   playSfx("alert");
+  lastBotAuctionRoundKey = null;
   const startPrice = Math.max(1000, Math.round((tile.price * 0.5) / 1000) * 1000);
   const auctionData = {
     tileId: tile.id,
@@ -1963,12 +2310,13 @@ async function startAuction(tile) {
     hasBid: false,
     leaderId: null,
     leaderName: "Henüz teklif yok",
+    roundNum: 1,
     endsAt: nowMs() + 10000
   };
   await patchRoomState({
     phase: "auction",
     auction: auctionData,
-    logs: pushLogs(roomState.logs, `🔨 ${tile.name} (Değer: ${tile.price.toLocaleString("tr-TR")}) için %50 indirimli (${startPrice.toLocaleString("tr-TR")}) açık artırma başladı!`)
+    logs: pushLogs(roomState.logs, `🔨 ${tile.name} (Değer: ${fmt(tile.price)}) için %50 indirimli (${fmt(startPrice)}) açık artırma başladı!`)
   });
 }
 
@@ -1990,31 +2338,31 @@ function handleAuctionOverlay(players) {
 
   const cashListEl = document.getElementById("auctionPlayersCashList");
   cashListEl.innerHTML = players.filter(p => !p.bankrupt).map(p => {
-    const pawn = PAWNS[p.pawn] || PAWNS[0];
+    const vis = getPlayerVisual(p);
     const isLeader = auc.hasBid && auc.leaderId === p.id;
     return `
-      <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded-lg border ${isLeader ? 'border-emerald-400' : 'border-slate-800'}">
-        <span class="truncate font-bold text-slate-200">${pawn.icon} ${esc(p.name)}</span>
-        <span class="font-black text-emerald-400 ml-1">${p.money.toLocaleString("tr-TR")}</span>
+      <div class="flex items-center justify-between bg-slate-900 px-2.5 py-1.5 rounded-lg border ${isLeader ? 'border-emerald-400' : 'border-slate-800'}">
+        <span class="truncate font-bold text-slate-200 text-xs">${vis.icon} ${esc(p.name)}</span>
+        <span class="font-black text-emerald-400 ml-1 text-xs">${fmt(p.money)}</span>
       </div>
     `;
   }).join("");
 
   document.getElementById("auctionHeader").style.background = tile.group ? GROUP_COLORS[tile.group] : "#d97706";
   document.getElementById("auctionPropName").textContent = auc.tileName;
-  const baseRentInfo = tile.type === "prop" ? ` • Kira: ${tile.rent[0].toLocaleString("tr-TR")}` : "";
-  document.getElementById("auctionPropRealValue").textContent = `Gerçek Değer: ${tile.price.toLocaleString("tr-TR")} • İpotek: ${(tile.price / 2).toLocaleString("tr-TR")}${baseRentInfo}`;
+  const baseRentInfo = tile.type === "prop" ? ` • Kira: ${fmt(tile.rent[0])}` : "";
+  document.getElementById("auctionPropRealValue").textContent = `Gerçek Değer: ${fmt(tile.price)} • İpotek: ${fmt(tile.price / 2)}${baseRentInfo}`;
 
-  document.getElementById("auctionCurrentBid").textContent = auc.currentBid.toLocaleString("tr-TR");
+  document.getElementById("auctionCurrentBid").textContent = fmt(auc.currentBid);
   document.getElementById("auctionLeaderName").textContent = auc.hasBid ? `En Yüksek: ${auc.leaderName}` : "Henüz teklif verilmedi";
 
   const actionArea = document.getElementById("auctionActionArea");
   if (isSpectator) {
-    actionArea.innerHTML = `<div class="text-xs font-bold text-purple-300 bg-purple-950/60 border border-purple-700 py-2.5 rounded-xl">👁️ İzleyici modundasın, açık artırmayı canlı takip ediyorsun.</div>`;
+    actionArea.innerHTML = `<div class="text-sm font-bold text-purple-300 bg-purple-950/60 border border-purple-700 py-2.5 rounded-xl">👁️ İzleyici modundasın, açık artırmayı canlı takip ediyorsun.</div>`;
   } else if (amILeader) {
-    actionArea.innerHTML = `<div class="text-xs font-black text-emerald-400 bg-emerald-950/60 border border-emerald-700 py-2.5 rounded-xl">✅ En yüksek teklif sende! Başka teklif gelmezse tapu senin.</div>`;
+    actionArea.innerHTML = `<div class="text-sm font-black text-emerald-400 bg-emerald-950/60 border border-emerald-700 py-2.5 rounded-xl">✅ En yüksek teklif sende! Başka teklif gelmezse tapu senin.</div>`;
   } else if (me && !me.bankrupt && me.money >= nextBid) {
-    actionArea.innerHTML = `<button id="placeBidBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black py-3 rounded-xl text-sm shadow-lg">${auc.hasBid ? "+1.000 Artır" : "Açılış Teklifi Ver"} (${nextBid.toLocaleString("tr-TR")})</button>`;
+    actionArea.innerHTML = `<button id="placeBidBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black py-3 rounded-xl text-base shadow-lg">${auc.hasBid ? "+1.000 Artır" : "Açılış Teklifi Ver"} (${fmt(nextBid)})</button>`;
     document.getElementById("placeBidBtn").onclick = async () => {
       playSfx("coin");
       if (gameMode === "single") {
@@ -2022,7 +2370,7 @@ function handleAuctionOverlay(players) {
         if (!curr || curr.leaderId === myId) return;
         const nb = curr.hasBid ? curr.currentBid + 1000 : curr.currentBid;
         await patchRoomState({
-          auction: { ...curr, currentBid: nb, hasBid: true, leaderId: myId, leaderName: me.name, endsAt: nowMs() + 10000 }
+          auction: { ...curr, currentBid: nb, hasBid: true, leaderId: myId, leaderName: me.name, roundNum: (curr.roundNum || 1) + 1, endsAt: nowMs() + 10000 }
         });
       } else {
         await runTransaction(ref(db, `rooms/${currentRoom}/auction`), (current) => {
@@ -2035,87 +2383,125 @@ function handleAuctionOverlay(players) {
             hasBid: true,
             leaderId: myId,
             leaderName: me.name,
+            roundNum: (current.roundNum || 1) + 1,
             endsAt: nowMs() + 10000
           };
         });
       }
     };
   } else {
-    actionArea.innerHTML = `<div class="text-xs font-bold text-slate-400">Bu tutar için bakiyen yetersiz.</div>`;
+    actionArea.innerHTML = `<div class="text-sm font-bold text-red-400 py-2">Teklif vermek için bakiyen yetersiz.</div>`;
   }
 
   modal.classList.remove("hidden");
 
-  let lastTickSec = -1;
   auctionInterval = setInterval(async () => {
-    const latestAuc = roomState?.auction;
-    if (!latestAuc || isSinglePaused) return;
-    const rem = Math.max(0, Math.ceil((latestAuc.endsAt - nowMs()) / 1000));
+    if (!roomState || roomState.phase !== "auction" || !roomState.auction || isSinglePaused) {
+      clearInterval(auctionInterval);
+      return;
+    }
+    const currAuc = roomState.auction;
+    const remMs = Math.max(0, currAuc.endsAt - nowMs());
+    const rem = Math.ceil(remMs / 1000);
     document.getElementById("auctionTimerText").textContent = `${rem} sn`;
 
-    if (rem > 0 && rem <= 3 && rem !== lastTickSec) {
-      lastTickSec = rem;
-      playSfx("tick");
-    }
+    // Botlar teklif verince 2 saniyeden uzun beklemez (remMs <= 8500 -> ilk 1.5 saniyede teklif verir)
+    if (!isSpectator && roomState.hostId === getMyId() && remMs <= 8500 && remMs > 2000) {
+      const roundKey = `${currAuc.tileId}_${currAuc.roundNum || 1}_${currAuc.currentBid}`;
+      if (lastBotAuctionRoundKey !== roundKey) {
+        lastBotAuctionRoundKey = roundKey;
+        const prof = getBotProfile();
+        const bots = players.filter(p => p.isBot && !p.bankrupt && p.id !== currAuc.leaderId);
+        const bidAmt = currAuc.hasBid ? currAuc.currentBid + 1000 : currAuc.currentBid;
+        const maxBotPrice = Math.floor(tile.price * prof.auctionMaxMult);
 
-    if (!isSpectator && roomState.hostId === myId && rem === 7) {
-      const botProf = getBotProfile();
-      const botNextBid = latestAuc.hasBid ? latestAuc.currentBid + 1000 : latestAuc.currentBid;
-      const eligibleBots = players.filter(p => p.isBot && !p.bankrupt && p.id !== latestAuc.leaderId && p.money >= botNextBid + botProf.buyBuffer && botNextBid <= tile.price * botProf.auctionMaxMult);
-      if (eligibleBots.length > 0 && Math.random() < 0.7) {
-        const b = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
-        if (gameMode === "single") {
-          await patchRoomState({
-            auction: { ...latestAuc, currentBid: botNextBid, hasBid: true, leaderId: b.id, leaderName: b.name, endsAt: nowMs() + 10000 }
-          });
-        } else {
-          await runTransaction(ref(db, `rooms/${currentRoom}/auction`), (curr) => {
-            if (!curr || curr.leaderId === b.id) return curr;
-            const nb = curr.hasBid ? curr.currentBid + 1000 : curr.currentBid;
-            return { ...curr, currentBid: nb, hasBid: true, leaderId: b.id, leaderName: b.name, endsAt: nowMs() + 10000 };
-          });
+        if (bidAmt <= maxBotPrice) {
+          const bidder = bots.find(b => b.money >= bidAmt + prof.buyBuffer);
+          if (bidder) {
+            playSfx("coin");
+            if (gameMode === "single") {
+              await patchRoomState({
+                auction: {
+                  ...currAuc,
+                  currentBid: bidAmt,
+                  hasBid: true,
+                  leaderId: bidder.id,
+                  leaderName: bidder.name,
+                  roundNum: (currAuc.roundNum || 1) + 1,
+                  endsAt: nowMs() + 10000
+                }
+              });
+            } else {
+              await runTransaction(ref(db, `rooms/${currentRoom}/auction`), (current) => {
+                if (!current || current.leaderId === bidder.id) return current;
+                const exp = current.hasBid ? current.currentBid + 1000 : current.currentBid;
+                if (exp > maxBotPrice || bidder.money < exp + prof.buyBuffer) return current;
+                return {
+                  ...current,
+                  currentBid: exp,
+                  hasBid: true,
+                  leaderId: bidder.id,
+                  leaderName: bidder.name,
+                  roundNum: (current.roundNum || 1) + 1,
+                  endsAt: nowMs() + 10000
+                };
+              });
+            }
+          }
         }
       }
     }
 
-    if (rem <= 0 && !isSpectator && roomState.hostId === myId && roomState.phase === "auction") {
+    if (rem <= 0 && !isSpectator && roomState.hostId === getMyId()) {
       clearInterval(auctionInterval);
-      await finalizeAuction();
+      const activePlayer = players[roomState.turnIndex % players.length];
+      const updates = { auction: null };
+      let logMsg = "";
+
+      if (currAuc.hasBid && currAuc.leaderId) {
+        const winner = roomState.players[currAuc.leaderId];
+        if (winner && winner.money >= currAuc.currentBid) {
+          const prevM = winner.money;
+          const nextM = prevM - currAuc.currentBid;
+          updates[`players/${winner.id}/money`] = nextM;
+          updates[`properties/${currAuc.tileId}`] = { owner: winner.id, houses: 0, mortgaged: false };
+          updates["lastTransfer"] = makeTransferObj(winner.name, "Açık Artırma", currAuc.currentBid, true);
+          logMsg = `🔨 ${currAuc.tileName} açık artırmayla ${winner.name} oyuncusuna satıldı ${fmtBal(prevM, -currAuc.currentBid, nextM)}!`;
+        } else {
+          logMsg = `🔨 ${currAuc.tileName} için kazanan bakiyesi yetersiz kaldı, tapu bankada kaldı.`;
+        }
+      } else {
+        logMsg = `🔨 ${currAuc.tileName} için teklif gelmedi, tapu bankada kaldı.`;
+      }
+
+      if (roomState.canRollAgain && activePlayer && !activePlayer.inJail && !activePlayer.bankrupt) {
+        updates["phase"] = "roll";
+        updates["turnEndsAt"] = nowMs() + TURN_DURATION_MS;
+        updates["canRollAgain"] = false;
+        updates["logs"] = pushLogs(roomState.logs, [logMsg, `🎲 ${activePlayer.name} çift zar hakkıyla tekrar zar atıyor.`]);
+        await patchRoomState(updates);
+      } else {
+        updates["logs"] = pushLogs(roomState.logs, logMsg);
+        await patchRoomState(updates);
+        await advanceTurn([]);
+      }
     }
-  }, 300);
+  }, 400);
 }
 
-async function finalizeAuction() {
-  const auc = roomState.auction;
-  if (!auc) return;
-  const players = getOrderedPlayers();
-  const activePlayer = players[roomState.turnIndex % players.length];
-  const updates = { auction: null };
-  let logLine = "";
-
-  if (auc.hasBid && auc.leaderId && roomState.players[auc.leaderId]) {
-    const winner = roomState.players[auc.leaderId];
-    updates[`players/${winner.id}/money`] = winner.money - auc.currentBid;
-    updates[`properties/${auc.tileId}`] = { owner: winner.id, houses: 0, mortgaged: false };
-    updates["lastTransfer"] = makeTransferObj(winner.name, "Açık Artırma", auc.currentBid, true);
-    logLine = `🔨 Açık artırma bitti! ${auc.tileName}, ${auc.currentBid.toLocaleString("tr-TR")} bedelle ${winner.name} oyuncusuna satıldı.`;
-  } else {
-    logLine = `🔨 Açık artırmada kimse teklif vermedi; ${auc.tileName} bankada kaldı.`;
-  }
-
-  updates["logs"] = pushLogs(roomState.logs, logLine);
-  await patchRoomState(updates);
-  await finishDecision(activePlayer);
-}
-
+// Kodes İşlemleri
 async function payJailBail(player) {
-  if (player.money < 5000) return alert("Yeterli bakiyen yok!");
+  if (player.money < 5000) return alert("Kefalet için 5.000 nakit gerekli!");
+  playSfx("pay");
+  const prevM = player.money;
+  const nextM = prevM - 5000;
   const updates = {
-    [`players/${player.id}/money`]: player.money - 5000,
+    [`players/${player.id}/money`]: nextM,
     [`players/${player.id}/inJail`]: false,
     [`players/${player.id}/jailTurns`]: 0,
-    lastTransfer: makeTransferObj(player.name, "Kodes Kefaleti", 5000, false),
-    logs: pushLogs(roomState.logs, `${player.name} 5.000 kefalet ödeyerek Kodes'ten çıktı.`)
+    lastTransfer: makeTransferObj(player.name, "Banka (Kefalet)", 5000, false),
+    turnEndsAt: nowMs() + TURN_DURATION_MS,
+    logs: pushLogs(roomState.logs, `🔓 ${player.name} kefalet ödeyerek Kodes'ten çıktı ${fmtBal(prevM, -5000, nextM)}.`)
   };
   if (roomState.settings?.parkingPool) {
     updates["parkingPoolAmount"] = (roomState.parkingPoolAmount || 0) + 5000;
@@ -2130,281 +2516,932 @@ async function useJailCard(player) {
     [`players/${player.id}/jailCards`]: player.jailCards - 1,
     [`players/${player.id}/inJail`]: false,
     [`players/${player.id}/jailTurns`]: 0,
-    logs: pushLogs(roomState.logs, `${player.name} Kodes Kartı kullanarak özgür kaldı.`)
+    turnEndsAt: nowMs() + TURN_DURATION_MS,
+    logs: pushLogs(roomState.logs, `🎟️ ${player.name} Ücretsiz Çıkış Kartı ile Kodes'ten çıktı.`)
   });
-}
-
-document.getElementById("bankruptBtn").onclick = async () => {
-  if (isSpectator) return;
-  const me = roomState?.players?.[getMyId()];
-  if (!me || me.bankrupt) return;
-  const creditor = roomState.debtCreditorId ? roomState.players?.[roomState.debtCreditorId] : null;
-  const targetMsg = creditor
-    ? `Tüm varlıklarınız tasfiye edilip ${creditor.name} oyuncusuna (tapular ipotekli olarak) devredilecektir!`
-    : `Tüm varlıklarınız bankaya devredilecektir!`;
-  const ok = confirm(`İflas edip oyundan çekilmek istediğinize emin misiniz?\n${targetMsg}`);
-  if (!ok) return;
-  await handlePlayerBankruptcy(me, [], {}, roomState.debtCreditorId || null);
-};
-
-async function handlePlayerBankruptcy(player, extraLogs = [], baseUpdates = {}, explicitCreditorId = null) {
-  playSfx("pay");
-  const props = roomState.properties || {};
-  const updates = { ...baseUpdates, debtCreditorId: null };
-  const creditorId = explicitCreditorId || roomState.debtCreditorId || null;
-  const creditor = creditorId && creditorId !== player.id && roomState.players?.[creditorId] && !roomState.players[creditorId].bankrupt
-    ? roomState.players[creditorId]
-    : null;
-
-  let liquidatedCashFromAssets = 0;
-  const ownedTileIds = [];
-
-  TILES.forEach(t => {
-    const pKey = `properties/${t.id}`;
-    const currProp = updates[pKey] !== undefined ? updates[pKey] : props[t.id];
-    if (!currProp || currProp.owner !== player.id) return;
-
-    ownedTileIds.push(t.id);
-    const h = currProp.houses || 0;
-    const isMort = !!currProp.mortgaged;
-
-    if (h > 0) liquidatedCashFromAssets += h * ((t.houseCost || 0) / 2);
-    if (!isMort) liquidatedCashFromAssets += (t.price || 0) / 2;
-  });
-
-  const currentPlayerMoney = updates[`players/${player.id}/money`] !== undefined
-    ? updates[`players/${player.id}/money`]
-    : player.money;
-
-  const finalBalanceAfterLiquidation = currentPlayerMoney + liquidatedCashFromAssets;
-  const unpaidShortfall = finalBalanceAfterLiquidation < 0 ? Math.abs(finalBalanceAfterLiquidation) : 0;
-
-  updates[`players/${player.id}/bankrupt`] = true;
-  updates[`players/${player.id}/money`] = 0;
-
-  const bLogs = [...extraLogs];
-
-  if (creditor) {
-    const creditorCurrentMoney = updates[`players/${creditor.id}/money`] !== undefined
-      ? updates[`players/${creditor.id}/money`]
-      : creditor.money;
-    const correctedCreditorMoney = Math.max(0, creditorCurrentMoney - unpaidShortfall);
-    const actualTransferredCash = Math.max(0, correctedCreditorMoney - (roomState.players[creditor.id]?.money || 0));
-
-    updates[`players/${creditor.id}/money`] = correctedCreditorMoney;
-    updates[`players/${creditor.id}/jailCards`] = (creditor.jailCards || 0) + (player.jailCards || 0);
-
-    ownedTileIds.forEach(tid => {
-      Object.keys(updates).forEach(k => {
-        if (k.startsWith(`properties/${tid}/`)) delete updates[k];
-      });
-      updates[`properties/${tid}`] = {
-        owner: creditor.id,
-        houses: 0,
-        mortgaged: true
-      };
-    });
-
-    if (actualTransferredCash > 0) {
-      updates["lastTransfer"] = makeTransferObj(player.name, creditor.name, actualTransferredCash, true);
-    }
-    bLogs.push(
-      `🏳️ ${player.name} iflas etti! Tasfiye edilen ${actualTransferredCash.toLocaleString("tr-TR")} nakit ve ${ownedTileIds.length} adet ipotekli tapu alacaklı ${creditor.name} oyuncusuna devredildi.`
-    );
-  } else {
-    ownedTileIds.forEach(tid => {
-      Object.keys(updates).forEach(k => {
-        if (k.startsWith(`properties/${tid}/`)) delete updates[k];
-      });
-      updates[`properties/${tid}`] = null;
-    });
-    bLogs.push(`🏳️ ${player.name} iflas etti! Tüm varlıkları tasfiye edilerek bankaya devredildi.`);
-  }
-
-  const playersAfter = getOrderedPlayers().map(p => p.id === player.id ? { ...p, bankrupt: true } : p);
-  const aliveAfter = playersAfter.filter(p => !p.bankrupt);
-
-  if (aliveAfter.length <= 1) {
-    const winner = aliveAfter[0];
-    playSfx("win");
-    updates["phase"] = "ended";
-    updates["winnerId"] = winner ? winner.id : null;
-    updates["logs"] = pushLogs(roomState.logs, [...bLogs, `🏆 OYUN BİTTİ! Kazanan: ${winner ? winner.name : "Yok"}!`]);
-    await patchRoomState(updates);
-    return;
-  }
-
-  updates["logs"] = pushLogs(roomState.logs, bLogs);
-  await patchRoomState(updates);
-
-  const players = getOrderedPlayers();
-  const activePlayer = players[roomState.turnIndex % players.length];
-  if (activePlayer && activePlayer.id === player.id) {
-    await advanceTurn([]);
-  }
 }
 
 async function advanceTurn(extraLogs = []) {
   const players = getOrderedPlayers();
-  const alive = players.filter(p => !p.bankrupt);
-  if (alive.length <= 1) {
-    const winner = alive[0];
+  const activeCount = players.filter(p => !p.bankrupt).length;
+
+  if (activeCount <= 1) {
+    const winner = players.find(p => !p.bankrupt);
     playSfx("win");
     await patchRoomState({
       phase: "ended",
       winnerId: winner ? winner.id : null,
-      logs: pushLogs(roomState.logs, [...extraLogs, `🏆 OYUN BİTTİ! Kazanan: ${winner ? winner.name : "Yok"}!`])
+      logs: pushLogs(roomState.logs, [...extraLogs, `🏆 OYUN BİTTİ! Şampiyon: ${winner ? winner.name : "Yok"}!`])
     });
     return;
   }
 
   let nextIdx = (roomState.turnIndex + 1) % players.length;
-  while (players[nextIdx].bankrupt) {
+  let guard = 0;
+  while (players[nextIdx].bankrupt && guard < players.length) {
     nextIdx = (nextIdx + 1) % players.length;
+    guard++;
   }
 
-  const turnLogs = [...extraLogs, `➡️ Sıra ${players[nextIdx].name} oyuncusuna geçti.`];
   await patchRoomState({
     turnIndex: nextIdx,
     phase: "roll",
-    debtCreditorId: null,
+    pendingDebt: null,
+    pendingLanding: null,
     turnEndsAt: nowMs() + TURN_DURATION_MS,
     doublesCount: 0,
     canRollAgain: false,
-    logs: pushLogs(roomState.logs, turnLogs)
+    logs: pushLogs(roomState.logs, [...extraLogs, `➡️ Sıra ${players[nextIdx].name} oyuncusuna geçti.`])
   });
 }
 
-// Bot Yapay Zekası
+// Akıllı Bot Yapay Zekası
 async function runBotTurn(bot) {
-  if (isTokenAnimating || isSinglePaused || isSpectator) return;
-  const phase = roomState.phase || "roll";
+  if (!roomState || roomState.phase === "ended" || roomState.phase === "auction" || roomState.phase === "moving" || roomState.pendingLanding) return;
+  const prof = getBotProfile();
   const props = roomState.properties || {};
-  const botProf = getBotProfile();
 
-  if (phase === "roll") {
-    if (bot.inJail) {
-      if (bot.jailCards > 0) { await useJailCard(bot); return; }
-      if (bot.money > 35000) { await payJailBail(bot); return; }
+  // 1. Gelen takas teklifini sıra beklemeden anında değerlendir
+  if (roomState.pendingTrade && roomState.pendingTrade.toId === bot.id) {
+    const tr = roomState.pendingTrade;
+    const offerIds = tr.offerTileIds || (tr.offerTileId !== undefined && tr.offerTileId !== null ? [tr.offerTileId] : []);
+    const reqIds = tr.requestTileIds || (tr.requestTileId !== undefined && tr.requestTileId !== null ? [tr.requestTileId] : []);
+
+    const calcTileValue = (tid, forPlayerId) => {
+      const t = TILES[tid];
+      if (!t) return 0;
+      let val = t.price * (props[tid]?.mortgaged ? 0.5 : 1.0);
+      const groupTiles = TILES.filter(gt => gt.group === t.group);
+      const ownedInGroup = groupTiles.filter(gt => props[gt.id]?.owner === forPlayerId).length;
+      if (ownedInGroup >= groupTiles.length - 1) val *= 1.35;
+      return val;
+    };
+
+    const incomingVal = offerIds.reduce((s, id) => s + calcTileValue(id, bot.id), 0) + (tr.offerCash || 0);
+    const outgoingVal = reqIds.reduce((s, id) => s + calcTileValue(id, bot.id), 0) + (tr.requestCash || 0);
+
+    const breaksMonopoly = reqIds.some(id => {
+      const g = TILES[id]?.group;
+      return g && ownsFullGroup(bot.id, g, props);
+    });
+
+    const canAfford = bot.money >= (tr.requestCash || 0);
+    const isFair = !breaksMonopoly && incomingVal >= outgoingVal * 0.92;
+
+    if (canAfford && isFair) {
+      await executeAcceptedTrade(tr);
+    } else {
+      const sig = tr.signature || `${tr.fromId}_${bot.id}_off_${offerIds.join("-") || "none"}_req_${reqIds.join("-") || "none"}`;
+      await patchRoomState({
+        pendingTrade: null,
+        [`rejectedTrades/${sig}`]: true,
+        logs: pushLogs(roomState.logs, `❌ ${bot.name}, ${tr.fromName} oyuncusunun takas teklifini adil bulmayıp reddetti.`)
+      });
+    }
+    return;
+  }
+
+  // 2. Bot Borç Fazındaysa Nakit Toplamaya Çalışır
+  if (roomState.phase === "debt") {
+    const debt = roomState.pendingDebt;
+    if (!debt) {
+      await patchRoomState({ phase: "roll", turnEndsAt: nowMs() + TURN_DURATION_MS });
+      return;
+    }
+    if (bot.money >= debt.amount) {
+      await payPendingDebt(bot);
+      return;
     }
 
-    if (botProf.label !== "Kolay" && bot.money > botProf.buildBuffer + 20000) {
-      const mortgagedTile = TILES.find(t => props[t.id]?.owner === bot.id && props[t.id]?.mortgaged && bot.money >= Math.round((t.price / 2) * 1.1) + botProf.buyBuffer);
-      if (mortgagedTile) {
-        const redeem = Math.round((mortgagedTile.price / 2) * 1.1);
-        playSfx("pay");
-        await patchRoomState({
-          [`players/${bot.id}/money`]: bot.money - redeem,
-          [`properties/${mortgagedTile.id}/mortgaged`]: false,
-          logs: pushLogs(roomState.logs, `${bot.name}, ${mortgagedTile.name} ipoteğini kaldırdı (-${redeem.toLocaleString("tr-TR")}).`)
-        });
-        return;
-      }
+    const botTiles = TILES.filter(t => props[t.id]?.owner === bot.id);
+
+    const mortgageable = botTiles.find(t => !props[t.id].mortgaged && (props[t.id].houses || 0) === 0);
+    if (mortgageable) {
+      const val = mortgageable.price / 2;
+      const nextM = bot.money + val;
+      await patchRoomState({
+        [`players/${bot.id}/money`]: nextM,
+        [`properties/${mortgageable.id}/mortgaged`]: true,
+        logs: pushLogs(roomState.logs, `🏦 ${bot.name} borç ödemek için ${mortgageable.name} tapusunu ipotek etti ${fmtBal(bot.money, val, nextM)}.`)
+      });
+      return;
     }
 
-    const ownedGroupTiles = TILES.filter(t => t.type === "prop" && props[t.id]?.owner === bot.id && ownsFullGroup(bot.id, t.group, props, true));
-    for (const t of ownedGroupTiles) {
-      const h = props[t.id].houses || 0;
-      if (h < botProf.maxHousesGoal && canBuildEvenly(t, props) && bot.money > t.houseCost + botProf.buildBuffer) {
-        playSfx("build");
-        await patchRoomState({
-          [`players/${bot.id}/money`]: bot.money - t.houseCost,
-          [`properties/${t.id}/houses`]: h + 1,
-          logs: pushLogs(roomState.logs, `${bot.name}, ${t.name} üzerine ${h + 1 === 5 ? "Otel (1🏨)" : "Ev"} inşa etti.`)
-        });
-        return;
-      }
+    const houseTile = botTiles.find(t => (props[t.id].houses || 0) > 0 && canSellEvenly(t, props));
+    if (houseTile) {
+      const val = houseTile.houseCost / 2;
+      const nextM = bot.money + val;
+      await patchRoomState({
+        [`players/${bot.id}/money`]: nextM,
+        [`properties/${houseTile.id}/houses`]: props[houseTile.id].houses - 1,
+        logs: pushLogs(roomState.logs, `🏚️ ${bot.name} borç ödemek için ${houseTile.name} yapısını sattı ${fmtBal(bot.money, val, nextM)}.`)
+      });
+      return;
     }
 
-    if (!roomState.pendingTrade && bot.money > 50000 && Math.random() < botProf.tradeOfferChance) {
-      const humanTargets = getOrderedPlayers().filter(p => !p.isBot && !p.bankrupt);
-      if (humanTargets.length > 0) {
-        const targetHuman = humanTargets[0];
-        for (const grp of GROUP_ORDER.slice(0, 8)) {
-          const gTiles = TILES.filter(t => t.group === grp);
-          const botOwned = gTiles.filter(t => props[t.id]?.owner === bot.id);
-          const missing = gTiles.filter(t => props[t.id]?.owner === targetHuman.id && (props[t.id]?.houses || 0) === 0);
-          if (botOwned.length === gTiles.length - 1 && missing.length === 1) {
-            const targetTile = missing[0];
-            const offerMult = botProf.label === "Zor" ? 1.55 : 1.35;
-            const offerCash = Math.round(targetTile.price * offerMult);
-            if (bot.money >= offerCash + botProf.buyBuffer) {
-              await patchRoomState({
-                pendingTrade: {
-                  fromId: bot.id,
-                  fromName: bot.name,
-                  toId: targetHuman.id,
-                  toName: targetHuman.name,
-                  givePropIds: [],
-                  wantPropIds: [targetTile.id],
-                  giveCash: offerCash,
-                  wantCash: 0,
-                  giveJailCard: false,
-                  wantJailCard: false
-                },
-                logs: pushLogs(roomState.logs, `🤖 ${bot.name}, ${targetTile.name} için ${targetHuman.name} oyuncusuna takas teklifi gönderdi!`)
-              });
-              return;
-            }
+    if (!roomState.pendingTrade && botTiles.length > 0) {
+      const targetTile = botTiles[0];
+      const askPrice = Math.round((targetTile.price * (props[targetTile.id].mortgaged ? 0.65 : 0.9)) / 1000) * 1000;
+      const candidates = getOrderedPlayers().filter(p => p.id !== bot.id && !p.bankrupt && p.money >= askPrice);
+      const rejectedMap = roomState.rejectedTrades || {};
+
+      for (const cand of candidates) {
+        const sig = `${bot.id}_${cand.id}_off_${targetTile.id}_req_none`;
+        if (rejectedMap[sig]) continue;
+
+        if (cand.isBot) {
+          const candProf = getBotProfile();
+          if (cand.money >= askPrice + candProf.buyBuffer * 0.5) {
+            const botNext = bot.money + askPrice;
+            const candNext = cand.money - askPrice;
+            await patchRoomState({
+              [`players/${bot.id}/money`]: botNext,
+              [`players/${cand.id}/money`]: candNext,
+              [`properties/${targetTile.id}/owner`]: cand.id,
+              lastTransfer: makeTransferObj(cand.name, bot.name, askPrice, true),
+              logs: pushLogs(roomState.logs, `🤝 ${cand.name}, sıkışan ${bot.name} oyuncusundan ${targetTile.name} tapusunu ${fmt(askPrice)} karşılığı satın aldı!`)
+            });
+            return;
+          } else {
+            await patchRoomState({ [`rejectedTrades/${sig}`]: true });
+            return;
           }
+        } else {
+          await patchRoomState({
+            pendingTrade: {
+              fromId: bot.id,
+              fromName: bot.name,
+              toId: cand.id,
+              toName: cand.name,
+              offerTileIds: [targetTile.id],
+              requestTileIds: [],
+              offerCash: 0,
+              requestCash: askPrice,
+              signature: sig
+            },
+            logs: pushLogs(roomState.logs, `🤝 ${bot.name} nakit bulmak için ${cand.name} oyuncusuna ${targetTile.name} tapusunu (${fmt(askPrice)}) teklif etti.`)
+          });
+          return;
         }
       }
     }
 
+    if (botTiles.length > 0) {
+      const sellTile = botTiles[0];
+      const bankPay = Math.round((sellTile.price * 0.6) / 1000) * 1000;
+      const nextM = bot.money + bankPay;
+      await patchRoomState({
+        [`players/${bot.id}/money`]: nextM,
+        [`properties/${sellTile.id}`]: null,
+        logs: pushLogs(roomState.logs, `🏛️ ${bot.name}, ${sellTile.name} tapusunu bankaya %60 değerine (${fmt(bankPay)}) sattı ${fmtBal(bot.money, bankPay, nextM)}.`)
+      });
+      return;
+    }
+
+    await handlePlayerBankruptcy(bot, [`🏳️ ${bot.name} borcunu ödeyemedi ve iflas etti!`], {}, debt.creditorId || null);
+    return;
+  }
+
+  if (roomState.phase === "roll") {
+    const buildableTiles = TILES.filter(t =>
+      t.type === "prop" &&
+      props[t.id]?.owner === bot.id &&
+      !props[t.id]?.mortgaged &&
+      (props[t.id]?.houses || 0) < prof.maxHousesGoal &&
+      ownsFullGroup(bot.id, t.group, props, true) &&
+      canBuildEvenly(t, props)
+    );
+    if (buildableTiles.length > 0 && bot.money >= buildableTiles[0].houseCost + prof.buildBuffer) {
+      const target = buildableTiles[0];
+      const nextH = (props[target.id].houses || 0) + 1;
+      const nextM = bot.money - target.houseCost;
+      await patchRoomState({
+        [`players/${bot.id}/money`]: nextM,
+        [`properties/${target.id}/houses`]: nextH,
+        logs: pushLogs(roomState.logs, `🏗️ ${bot.name}, ${target.name} üzerine ${nextH === 5 ? "Otel" : nextH + ". Ev"} dikti ${fmtBal(bot.money, -target.houseCost, nextM)}.`)
+      });
+      return;
+    }
+
+    const mortgagedTile = TILES.find(t => props[t.id]?.owner === bot.id && props[t.id]?.mortgaged);
+    if (mortgagedTile) {
+      const redeemCost = Math.round((mortgagedTile.price / 2) * 1.1);
+      if (bot.money >= redeemCost + prof.buildBuffer) {
+        const nextM = bot.money - redeemCost;
+        await patchRoomState({
+          [`players/${bot.id}/money`]: nextM,
+          [`properties/${mortgagedTile.id}/mortgaged`]: false,
+          logs: pushLogs(roomState.logs, `🔓 ${bot.name}, ${mortgagedTile.name} ipoteğini kaldırdı ${fmtBal(bot.money, -redeemCost, nextM)}.`)
+        });
+        return;
+      }
+    }
+
+    if (!roomState.pendingTrade && Math.random() < prof.tradeOfferChance) {
+      const tradeProposal = findSmartBotTrade(bot, props, prof);
+      if (tradeProposal) {
+        if (tradeProposal.targetPlayer.isBot) {
+          const sig = tradeProposal.signature;
+          const b1Next = bot.money - tradeProposal.offerCash + tradeProposal.requestCash;
+          const b2Next = tradeProposal.targetPlayer.money + tradeProposal.offerCash - tradeProposal.requestCash;
+          const trUpdates = {
+            [`players/${bot.id}/money`]: b1Next,
+            [`players/${tradeProposal.targetPlayer.id}/money`]: b2Next,
+            [`rejectedTrades/${sig}`]: true
+          };
+          tradeProposal.offerTileIds.forEach(id => { trUpdates[`properties/${id}/owner`] = tradeProposal.targetPlayer.id; });
+          tradeProposal.requestTileIds.forEach(id => { trUpdates[`properties/${id}/owner`] = bot.id; });
+
+          const offNames = tradeProposal.offerTileIds.map(id => TILES[id].name).join(", ");
+          const reqNames = tradeProposal.requestTileIds.map(id => TILES[id].name).join(", ");
+          trUpdates["logs"] = pushLogs(
+            roomState.logs,
+            `🤝 Botlar Anlaştı! ${bot.name} (${offNames || fmt(tradeProposal.offerCash)}) ⇄ ${tradeProposal.targetPlayer.name} (${reqNames}${tradeProposal.requestCash ? " + " + fmt(tradeProposal.requestCash) : ""}) takası gerçekleşti!`
+          );
+          await patchRoomState(trUpdates);
+          return;
+        } else {
+          await patchRoomState({
+            pendingTrade: {
+              fromId: bot.id,
+              fromName: bot.name,
+              toId: tradeProposal.targetPlayer.id,
+              toName: tradeProposal.targetPlayer.name,
+              offerTileIds: tradeProposal.offerTileIds,
+              requestTileIds: tradeProposal.requestTileIds,
+              offerCash: tradeProposal.offerCash,
+              requestCash: tradeProposal.requestCash,
+              signature: tradeProposal.signature
+            },
+            logs: pushLogs(roomState.logs, `🤝 ${bot.name}, ${tradeProposal.targetPlayer.name} oyuncusuna adil bir takas teklif etti.`)
+          });
+          return;
+        }
+      }
+    }
+
+    if (bot.inJail) {
+      if (bot.jailCards > 0) { await useJailCard(bot); return; }
+      if (bot.money >= 5000 + prof.buyBuffer) { await payJailBail(bot); return; }
+    }
     await handleRollDice(bot);
-  } else if (phase === "decision") {
+  } else if (roomState.phase === "decision") {
     const tile = TILES[bot.pos];
     const isBuyable = ["prop", "station", "utility"].includes(tile.type) && !props[tile.id];
-    if (isBuyable && bot.money >= tile.price + botProf.buyBuffer) {
-      await buyProperty(bot, tile);
-    } else if (isBuyable) {
-      await startAuction(tile);
+    if (isBuyable) {
+      if (bot.money >= tile.price + prof.buyBuffer) await buyProperty(bot, tile);
+      else await startAuction(tile);
     } else {
       await finishDecision(bot);
     }
   }
 }
 
-function handleSharedCardPopup() {
-  const lc = roomState.lastCard;
-  if (!lc || lc.id === lastShownCardId) return;
-  lastShownCardId = lc.id;
-  playSfx("alert");
+function findSmartBotTrade(bot, props, prof) {
+  const rejectedMap = roomState.rejectedTrades || {};
+  const otherPlayers = getOrderedPlayers().filter(p => p.id !== bot.id && !p.bankrupt);
 
-  const frame = document.getElementById("cardOuterFrame");
-  const typeEl = document.getElementById("cardModalType");
-  if (lc.isChance) {
-    frame.className = "bg-orange-50 text-slate-900 border-4 border-orange-500 rounded-2xl w-full max-w-[360px] min-h-[235px] p-5 flex flex-col justify-between shadow-2xl relative";
-    typeEl.className = "text-lg font-black uppercase tracking-widest text-orange-600 mt-1";
+  for (const group of GROUP_ORDER) {
+    if (group === "station" || group === "utility") continue;
+    const gTiles = TILES.filter(t => t.group === group);
+    const botOwned = gTiles.filter(t => props[t.id]?.owner === bot.id);
+    const missing = gTiles.filter(t => props[t.id]?.owner && props[t.id]?.owner !== bot.id && (props[t.id]?.houses || 0) === 0);
+
+    if (botOwned.length >= 1 && missing.length === 1) {
+      const targetTile = missing[0];
+      const ownerId = props[targetTile.id].owner;
+      const targetPlayer = otherPlayers.find(p => p.id === ownerId);
+      if (!targetPlayer) continue;
+
+      const botSpareTiles = TILES.filter(t => {
+        const pd = props[t.id];
+        if (!pd || pd.owner !== bot.id || (pd.houses || 0) > 0) return false;
+        if (t.group === group) return false;
+        return !ownsFullGroup(bot.id, t.group, props);
+      });
+
+      if (botSpareTiles.length > 0) {
+        const spare = botSpareTiles[0];
+        const sig = `${bot.id}_${targetPlayer.id}_off_${spare.id}_req_${targetTile.id}`;
+        if (!rejectedMap[sig]) {
+          const targetVal = Math.round(targetTile.price * 1.15);
+          const spareVal = spare.price;
+          const cashDiff = Math.max(0, Math.round((targetVal - spareVal) / 1000) * 1000);
+          if (bot.money >= cashDiff + prof.buyBuffer) {
+            return {
+              targetPlayer,
+              offerTileIds: [spare.id],
+              requestTileIds: [targetTile.id],
+              offerCash: cashDiff,
+              requestCash: 0,
+              signature: sig
+            };
+          }
+        }
+      }
+
+      const sigCash = `${bot.id}_${targetPlayer.id}_off_none_req_${targetTile.id}`;
+      if (!rejectedMap[sigCash]) {
+        const fairCash = Math.round((targetTile.price * 1.25) / 1000) * 1000;
+        if (bot.money >= fairCash + prof.buyBuffer) {
+          return {
+            targetPlayer,
+            offerTileIds: [],
+            requestTileIds: [targetTile.id],
+            offerCash: fairCash,
+            requestCash: 0,
+            signature: sigCash
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+// Eski Versiyondaki Tapu Kartları Düzeni + Gruba Toplu +1 Ev Dik Seçeneği
+function renderMyDeedsSection() {
+  const myId = getMyId();
+  const me = roomState.players?.[myId];
+  const props = roomState.properties || {};
+  const myTileIds = Object.keys(props).filter(tid => props[tid]?.owner === myId).map(Number);
+
+  document.getElementById("myPropCountBadge").textContent = `${myTileIds.length} Tapu`;
+
+  const redeemAllBtn = document.getElementById("redeemAllMortgagesBtn");
+  const mortgagedTiles = myTileIds.map(id => TILES[id]).filter(t => props[t.id]?.mortgaged);
+  if (mortgagedTiles.length > 0 && me && !me.bankrupt) {
+    const totalRedeemCost = mortgagedTiles.reduce((sum, t) => sum + Math.round((t.price / 2) * 1.1), 0);
+    redeemAllBtn.classList.remove("hidden");
+    redeemAllBtn.textContent = `🔓 Tüm İpotekleri Çöz (${fmt(totalRedeemCost)})`;
+    redeemAllBtn.disabled = me.money < totalRedeemCost;
+    redeemAllBtn.className = me.money >= totalRedeemCost
+      ? "bg-amber-600 hover:bg-amber-500 text-white font-black px-3 py-1 rounded-lg text-xs shadow"
+      : "bg-slate-700 text-slate-400 font-bold px-3 py-1 rounded-lg text-xs opacity-60 cursor-not-allowed";
+
+    redeemAllBtn.onclick = guarded(async () => {
+      if (me.money < totalRedeemCost) return alert("Tüm ipotekleri kaldırmak için bakiyen yetersiz!");
+      playSfx("coin");
+      const prevM = me.money;
+      const nextM = prevM - totalRedeemCost;
+      const updates = { [`players/${myId}/money`]: nextM };
+      mortgagedTiles.forEach(t => { updates[`properties/${t.id}/mortgaged`] = false; });
+      updates["logs"] = pushLogs(roomState.logs, `🔓 ${me.name}, ${mortgagedTiles.length} tapunun ipoteğini topluca kaldırdı ${fmtBal(prevM, -totalRedeemCost, nextM)}.`);
+      await patchRoomState(updates);
+    });
   } else {
-    frame.className = "bg-sky-50 text-slate-900 border-4 border-sky-500 rounded-2xl w-full max-w-[360px] min-h-[235px] p-5 flex flex-col justify-between shadow-2xl relative";
-    typeEl.className = "text-lg font-black uppercase tracking-widest text-sky-600 mt-1";
+    redeemAllBtn.classList.add("hidden");
   }
 
-  document.getElementById("cardModalDrawer").textContent = `${lc.drawer} kart çekti:`;
-  typeEl.textContent = lc.title;
-  document.getElementById("cardModalText").textContent = lc.text;
-  document.getElementById("cardModal").classList.remove("hidden");
+  const container = document.getElementById("myDeedsGroupsContainer");
+  container.innerHTML = "";
+
+  if (myTileIds.length === 0) {
+    container.innerHTML = `<div class="text-sm text-slate-400 bg-slate-900/70 border border-slate-800 rounded-xl p-4 text-center">Henüz satın alınmış bir tapu senedin yok.</div>`;
+    return;
+  }
+
+  GROUP_ORDER.forEach(groupKey => {
+    const ownedInGroup = TILES.filter(t => t.group === groupKey && myTileIds.includes(t.id));
+    if (ownedInGroup.length === 0) return;
+
+    const totalInGroup = TILES.filter(t => t.group === groupKey).length;
+    const isFullSet = ownedInGroup.length === totalInGroup;
+    const isOpen = expandedGroups[groupKey] !== false;
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow";
+
+    const header = document.createElement("div");
+    header.className = "w-full flex items-center justify-between px-3 py-2.5 bg-slate-800/70";
+
+    const leftBtn = document.createElement("button");
+    leftBtn.type = "button";
+    leftBtn.className = "flex items-center gap-2 text-left flex-1 min-w-0";
+    leftBtn.innerHTML = `
+      <span class="w-4 h-4 rounded-sm border border-white/70 shrink-0" style="background:${GROUP_COLORS[groupKey]}"></span>
+      <span class="text-sm font-black text-white truncate">${GROUP_LABELS[groupKey]}</span>
+      <span class="text-xs font-extrabold px-1.5 py-0.5 rounded ${isFullSet ? 'bg-emerald-700 text-white' : 'bg-slate-700 text-slate-200'}">${ownedInGroup.length}/${totalInGroup}</span>
+    `;
+    leftBtn.onclick = () => {
+      expandedGroups[groupKey] = !isOpen;
+      renderMyDeedsSection();
+    };
+    header.appendChild(leftBtn);
+
+    // Eski Versiyondaki Tüm Arsalara +1 Ev Dik Seçeneği
+    if (groupKey !== "station" && groupKey !== "utility" && ownsFullGroup(myId, groupKey, props, true)) {
+      const minH = Math.min(...ownedInGroup.map(t => props[t.id]?.houses || 0));
+      const maxH = Math.max(...ownedInGroup.map(t => props[t.id]?.houses || 0));
+      const allEqual = minH === maxH;
+      const stock = getRemainingBankStock(props);
+      const canBuildAll = maxH < 5 && (
+        (allEqual && (minH === 4 ? stock.hotelsLeft >= ownedInGroup.length : stock.housesLeft >= ownedInGroup.length)) ||
+        (!allEqual && ownedInGroup.filter(t => (props[t.id]?.houses || 0) === minH).length <= (minH === 4 ? stock.hotelsLeft : stock.housesLeft))
+      );
+
+      if (canBuildAll) {
+        const targetTiles = allEqual ? ownedInGroup : ownedInGroup.filter(t => (props[t.id]?.houses || 0) === minH);
+        const totalBuildCost = targetTiles.reduce((s, t) => s + t.houseCost, 0);
+        const buildAllBtn = document.createElement("button");
+        buildAllBtn.type = "button";
+        buildAllBtn.disabled = !me || me.money < totalBuildCost;
+        buildAllBtn.className = (me && me.money >= totalBuildCost)
+          ? "bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black px-2.5 py-1 rounded-lg text-xs mr-2 shrink-0 shadow"
+          : "bg-slate-700 text-slate-400 font-bold px-2.5 py-1 rounded-lg text-xs mr-2 shrink-0 opacity-60 cursor-not-allowed";
+        buildAllBtn.textContent = `+1 Ev Dik (${fmt(totalBuildCost)})`;
+        buildAllBtn.onclick = guarded(async (e) => {
+          e.stopPropagation();
+          if (!me || me.money < totalBuildCost) return;
+          playSfx("coin");
+          const prevM = me.money;
+          const nextM = prevM - totalBuildCost;
+          const updates = { [`players/${myId}/money`]: nextM };
+          targetTiles.forEach(t => {
+            updates[`properties/${t.id}/houses`] = (props[t.id]?.houses || 0) + 1;
+          });
+          const nextLevel = minH + 1;
+          updates["logs"] = pushLogs(
+            roomState.logs,
+            `🏘️ ${me.name}, ${GROUP_LABELS[groupKey]} grubundaki arsalara toplu +1 ${nextLevel === 5 ? "Otel" : "Ev"} dikti ${fmtBal(prevM, -totalBuildCost, nextM)}.`
+          );
+          await patchRoomState(updates);
+        });
+        header.appendChild(buildAllBtn);
+      }
+    }
+
+    const arrowBtn = document.createElement("button");
+    arrowBtn.type = "button";
+    arrowBtn.className = "text-xs font-black text-slate-300 px-1.5";
+    arrowBtn.textContent = isOpen ? "▲" : "▼";
+    arrowBtn.onclick = () => {
+      expandedGroups[groupKey] = !isOpen;
+      renderMyDeedsSection();
+    };
+    header.appendChild(arrowBtn);
+    wrapper.appendChild(header);
+
+    if (isOpen) {
+      const body = document.createElement("div");
+      body.className = "p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-slate-800 bg-slate-950/50";
+
+      ownedInGroup.forEach(tile => {
+        const pData = props[tile.id];
+        const card = document.createElement("div");
+        card.className = "bg-slate-100 text-slate-900 border-2 border-slate-300 rounded-xl overflow-hidden shadow-md flex flex-col justify-between";
+
+        const headerColor = tile.group ? GROUP_COLORS[tile.group] : "#334155";
+        const statusBadge = pData.mortgaged
+          ? `<span class="text-xs font-black bg-red-600 text-white px-2 py-0.5 rounded">İPOTEKLİ</span>`
+          : (pData.houses === 5
+              ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-2 py-0.5 rounded">1🏨 Otel</span>`
+              : (pData.houses > 0
+                  ? `<span class="text-xs font-black bg-emerald-600 text-white px-2 py-0.5 rounded">${pData.houses}🏠 Ev</span>`
+                  : `<span class="text-xs font-extrabold bg-slate-200 text-slate-700 px-2 py-0.5 rounded">Arsa</span>`));
+
+        const currentRent = pData.mortgaged ? 0 : calculateRent(tile, pData, props, 7);
+        const rentDetailsHTML = tile.type === "prop"
+          ? `
+            <div class="flex justify-between text-xs font-bold text-slate-700"><span>Güncel Kira:</span><b class="text-slate-950">${fmt(currentRent)}</b></div>
+            <div class="flex justify-between text-xs text-slate-600"><span>1-4 Ev Kirası:</span><span>${fmt(tile.rent[1])} - ${fmt(tile.rent[4])}</span></div>
+            <div class="flex justify-between text-xs font-bold text-amber-700"><span>Otel Kirası:</span><span>${fmt(tile.rent[5])}</span></div>
+            <div class="flex justify-between text-xs text-slate-600"><span>Ev/Otel Maliyeti:</span><b>${fmt(tile.houseCost)}</b></div>
+          `
+          : `
+            <div class="flex justify-between text-xs font-bold text-slate-700"><span>Tapu Değeri:</span><b class="text-slate-950">${fmt(tile.price)}</b></div>
+            <div class="flex justify-between text-xs text-slate-600"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
+          `;
+
+        card.innerHTML = `
+          <div>
+            <div class="px-3 py-2 text-white font-black text-sm flex items-center justify-between" style="background:${headerColor}">
+              <span class="truncate drop-shadow">${esc(tile.name)}</span>
+              ${statusBadge}
+            </div>
+            <div class="p-2.5 space-y-1">
+              ${rentDetailsHTML}
+            </div>
+          </div>
+          <div class="px-2.5 pb-2.5 pt-1 flex flex-wrap gap-1.5 border-t border-slate-200 bg-slate-50 action-row"></div>
+        `;
+
+        const actionRow = card.querySelector(".action-row");
+        const canBuild = tile.type === "prop" && !pData.mortgaged && ownsFullGroup(myId, tile.group, props, true) && canBuildEvenly(tile, props) && me.money >= tile.houseCost;
+        if (canBuild) {
+          const bLabel = (pData.houses || 0) === 4 ? `+ Otel (${fmt(tile.houseCost)})` : `+ Ev (${fmt(tile.houseCost)})`;
+          actionRow.appendChild(smallCardBtn(bLabel, "bg-emerald-600", async () => {
+            playSfx("coin");
+            const prevM = me.money;
+            const nextM = prevM - tile.houseCost;
+            const nextH = (pData.houses || 0) + 1;
+            await patchRoomState({
+              [`players/${myId}/money`]: nextM,
+              [`properties/${tile.id}/houses`]: nextH,
+              logs: pushLogs(roomState.logs, `🏗️ ${me.name}, ${tile.name} üzerine ${nextH === 5 ? "Otel" : nextH + ". Ev"} inşa etti ${fmtBal(prevM, -tile.houseCost, nextM)}.`)
+            });
+          }));
+        }
+
+        if (tile.type === "prop" && canSellEvenly(tile, props)) {
+          const sellGain = tile.houseCost / 2;
+          actionRow.appendChild(smallCardBtn(`Yapı Sat (+${fmt(sellGain)})`, "bg-amber-600", async () => {
+            playSfx("pay");
+            const prevM = me.money;
+            const nextM = prevM + sellGain;
+            await patchRoomState({
+              [`players/${myId}/money`]: nextM,
+              [`properties/${tile.id}/houses`]: pData.houses - 1,
+              logs: pushLogs(roomState.logs, `🏚️ ${me.name}, ${tile.name} yapısını sattı ${fmtBal(prevM, sellGain, nextM)}.`)
+            });
+          }));
+        }
+
+        const groupHasAnyHouses = TILES.filter(t => t.group === tile.group).some(t => (props[t.id]?.houses || 0) > 0);
+        if (!pData.mortgaged && !groupHasAnyHouses) {
+          const mortVal = tile.price / 2;
+          actionRow.appendChild(smallCardBtn(`İpotek (+${fmt(mortVal)})`, "bg-rose-700", async () => {
+            playSfx("pay");
+            const prevM = me.money;
+            const nextM = prevM + mortVal;
+            await patchRoomState({
+              [`players/${myId}/money`]: nextM,
+              [`properties/${tile.id}/mortgaged`]: true,
+              logs: pushLogs(roomState.logs, `🏦 ${me.name}, ${tile.name} tapusunu ipotek etti ${fmtBal(prevM, mortVal, nextM)}.`)
+            });
+          }));
+        } else if (pData.mortgaged) {
+          const unmortCost = Math.round((tile.price / 2) * 1.1);
+          if (me.money >= unmortCost) {
+            actionRow.appendChild(smallCardBtn(`İpotek Çöz (-${fmt(unmortCost)})`, "bg-sky-600", async () => {
+              playSfx("coin");
+              const prevM = me.money;
+              const nextM = prevM - unmortCost;
+              await patchRoomState({
+                [`players/${myId}/money`]: nextM,
+                [`properties/${tile.id}/mortgaged`]: false,
+                logs: pushLogs(roomState.logs, `🔓 ${me.name}, ${tile.name} ipoteğini kaldırdı ${fmtBal(prevM, -unmortCost, nextM)}.`)
+              });
+            }));
+          }
+        }
+
+        if (!groupHasAnyHouses) {
+          const bankSellGain = Math.round((tile.price * 0.6) / 1000) * 1000;
+          actionRow.appendChild(smallCardBtn(`Bankaya Sat (+${fmt(bankSellGain)})`, "bg-slate-700", async () => {
+            if (!confirm(`${tile.name} tapusunu bankaya %60 değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
+            playSfx("pay");
+            const prevM = me.money;
+            const nextM = prevM + bankSellGain;
+            await patchRoomState({
+              [`players/${myId}/money`]: nextM,
+              [`properties/${tile.id}`]: null,
+              logs: pushLogs(roomState.logs, `🏛️ ${me.name}, ${tile.name} tapusunu bankaya %60 değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`)
+            });
+          }));
+        }
+
+        body.appendChild(card);
+      });
+      wrapper.appendChild(body);
+    }
+    container.appendChild(wrapper);
+  });
 }
 
-window.dismissCardModal = () => document.getElementById("cardModal").classList.add("hidden");
-
-function handleTransferToast() {
-  const tr = roomState.lastTransfer;
-  if (!tr || tr.id === lastTransferId) return;
-  lastTransferId = tr.id;
-  playSfx(tr.positive ? "coin" : "pay");
-
-  const boardCenter = document.querySelector(".board-center");
-  if (!boardCenter) return;
-  const toast = document.createElement("div");
-  toast.className = `transfer-toast px-3 py-1.5 rounded-full font-black text-xs shadow-xl border-2 ${
-    tr.positive ? "bg-emerald-600 border-emerald-200 text-white" : "bg-rose-600 border-rose-200 text-white"
-  }`;
-  toast.textContent = `💸 ${tr.text}`;
-  boardCenter.appendChild(toast);
-  setTimeout(() => toast.remove(), 2450);
+function smallCardBtn(text, bg, fn) {
+  const b = document.createElement("button");
+  b.className = `${bg} hover:brightness-110 active:scale-95 text-white font-extrabold px-2.5 py-1 rounded-lg text-xs`;
+  b.textContent = text;
+  b.onclick = guarded(fn);
+  return b;
 }
+
+// Çoklu Tapu + Nakit Takas Sistemi
+document.getElementById("openTradeBtn").onclick = () => {
+  if (isSpectator) return;
+  const myId = getMyId();
+  const players = getOrderedPlayers().filter(p => p.id !== myId && !p.bankrupt);
+  if (players.length === 0) return alert("Takas yapılacak aktif oyuncu yok.");
+
+  const props = roomState.properties || {};
+  const myProps = TILES.filter(t => props[t.id]?.owner === myId && (props[t.id]?.houses || 0) === 0);
+  const body = document.getElementById("tradeModalBody");
+
+  body.innerHTML = `
+    <div>
+      <label class="block font-bold text-slate-300 mb-1 text-sm">1. Hedef Oyuncuyu Seç:</label>
+      <select id="tradeTargetSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white font-bold text-sm">
+        ${players.map(p => `<option value="${p.id}">${esc(p.name)} (Nakit: ${fmt(p.money)})</option>`).join("")}
+      </select>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700">
+        <div class="font-black text-emerald-400 mb-1.5 text-xs">Senin Vereceğin Tapular:</div>
+        <div id="myTradePropsList" class="space-y-1 max-h-36 overflow-y-auto">
+          ${myProps.length === 0 ? `<div class="text-slate-500 text-xs">Tapu yok</div>` : myProps.map(t => `
+            <label class="flex items-center gap-1.5 text-xs bg-slate-800 px-2 py-1.5 rounded cursor-pointer">
+              <input type="checkbox" name="offerProp" value="${t.id}" class="accent-emerald-500">
+              <span class="truncate">${esc(t.name)}${props[t.id]?.mortgaged ? " (İpotekli)" : ""}</span>
+            </label>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700">
+        <div class="font-black text-amber-400 mb-1.5 text-xs">Karşıdan İstediğin Tapular:</div>
+        <div id="targetTradePropsList" class="space-y-1 max-h-36 overflow-y-auto"></div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="block font-bold text-slate-300 mb-1 text-xs">Vereceğin Nakit:</label>
+        <input id="tradeOfferCash" type="number" min="0" step="1000" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-bold text-sm">
+      </div>
+      <div>
+        <label class="block font-bold text-slate-300 mb-1 text-xs">İstediğin Nakit:</label>
+        <input id="tradeReqCash" type="number" min="0" step="1000" value="0" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-bold text-sm">
+      </div>
+    </div>
+    <button id="sendTradeBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-black py-3 rounded-xl text-sm">Teklifi Gönder</button>
+  `;
+
+  const targetSel = document.getElementById("tradeTargetSelect");
+  const refreshTargetProps = () => {
+    const tid = targetSel.value;
+    const tProps = TILES.filter(t => props[t.id]?.owner === tid && (props[t.id]?.houses || 0) === 0);
+    const listBox = document.getElementById("targetTradePropsList");
+    listBox.innerHTML = tProps.length === 0
+      ? `<div class="text-slate-500 text-xs">Tapu yok</div>`
+      : tProps.map(t => `
+          <label class="flex items-center gap-1.5 text-xs bg-slate-800 px-2 py-1.5 rounded cursor-pointer">
+            <input type="checkbox" name="reqProp" value="${t.id}" class="accent-amber-500">
+            <span class="truncate">${esc(t.name)}${props[t.id]?.mortgaged ? " (İpotekli)" : ""}</span>
+          </label>
+        `).join("");
+  };
+  targetSel.onchange = refreshTargetProps;
+  refreshTargetProps();
+
+  document.getElementById("sendTradeBtn").onclick = async () => {
+    const me = roomState.players[myId];
+    const target = roomState.players[targetSel.value];
+    const offerTileIds = [...document.querySelectorAll('input[name="offerProp"]:checked')].map(el => parseInt(el.value));
+    const requestTileIds = [...document.querySelectorAll('input[name="reqProp"]:checked')].map(el => parseInt(el.value));
+    const offerCash = Math.max(0, parseInt(document.getElementById("tradeOfferCash").value) || 0);
+    const requestCash = Math.max(0, parseInt(document.getElementById("tradeReqCash").value) || 0);
+
+    if (offerCash > me.money) return alert("Yetersiz nakit!");
+    if (offerTileIds.length === 0 && requestTileIds.length === 0 && offerCash === 0 && requestCash === 0) {
+      return alert("En az bir tapu veya nakit tutarı seçmelisiniz.");
+    }
+
+    const sig = `${myId}_${target.id}_off_${offerTileIds.join("-") || "none"}_req_${requestTileIds.join("-") || "none"}`;
+
+    await patchRoomState({
+      pendingTrade: {
+        fromId: myId,
+        fromName: me.name,
+        toId: target.id,
+        toName: target.name,
+        offerTileIds,
+        requestTileIds,
+        offerCash,
+        requestCash,
+        signature: sig
+      },
+      logs: pushLogs(roomState.logs, `🤝 ${me.name}, ${target.name} oyuncusuna takas teklifi gönderdi.`)
+    });
+    closeModal("tradeModal");
+  };
+
+  document.getElementById("tradeModal").classList.remove("hidden");
+};
+
+function handleIncomingTrade() {
+  const modal = document.getElementById("incomingTradeModal");
+  const myId = getMyId();
+  const tr = roomState.pendingTrade;
+  if (!tr || tr.toId !== myId) {
+    modal.classList.add("hidden");
+    return;
+  }
+
+  const props = roomState.properties || {};
+  const offerIds = tr.offerTileIds || (tr.offerTileId !== undefined && tr.offerTileId !== null ? [tr.offerTileId] : []);
+  const reqIds = tr.requestTileIds || (tr.requestTileId !== undefined && tr.requestTileId !== null ? [tr.requestTileId] : []);
+
+  const formatTileNames = (ids) => ids.length
+    ? ids.map(id => `${esc(TILES[id]?.name)}${props[id]?.mortgaged ? " (İpotekli)" : ""}`).join(", ")
+    : "Tapu Yok";
+
+  document.getElementById("incomingTradeDetails").innerHTML = `
+    <div class="text-sm"><b class="text-white">${esc(tr.fromName)}</b> seninle takas yapmak istiyor:</div>
+    <div class="text-emerald-400 text-sm"><b>Sana Vereceği:</b> ${formatTileNames(offerIds)} + ${fmt(tr.offerCash)} Nakit</div>
+    <div class="text-amber-400 text-sm"><b>Senden İstediği:</b> ${formatTileNames(reqIds)} + ${fmt(tr.requestCash)} Nakit</div>
+  `;
+
+  document.getElementById("acceptTradeBtn").onclick = guarded(() => executeAcceptedTrade(tr));
+  document.getElementById("rejectTradeBtn").onclick = guarded(async () => {
+    const sig = tr.signature || `${tr.fromId}_${myId}_off_${offerIds.join("-") || "none"}_req_${reqIds.join("-") || "none"}`;
+    await patchRoomState({
+      pendingTrade: null,
+      [`rejectedTrades/${sig}`]: true,
+      logs: pushLogs(roomState.logs, `❌ ${tr.toName}, ${tr.fromName} oyuncusunun takas teklifini reddetti.`)
+    });
+  });
+
+  modal.classList.remove("hidden");
+}
+
+async function executeAcceptedTrade(tr) {
+  const fromP = roomState.players[tr.fromId];
+  const toP = roomState.players[tr.toId];
+  if (!fromP || !toP || fromP.money < (tr.offerCash || 0) || toP.money < (tr.requestCash || 0)) {
+    await patchRoomState({ pendingTrade: null });
+    return;
+  }
+  playSfx("coin");
+
+  const offerIds = tr.offerTileIds || (tr.offerTileId !== undefined && tr.offerTileId !== null ? [tr.offerTileId] : []);
+  const reqIds = tr.requestTileIds || (tr.requestTileId !== undefined && tr.requestTileId !== null ? [tr.requestTileId] : []);
+
+  const fromPrev = fromP.money;
+  const toPrev = toP.money;
+  const fromNext = fromPrev - (tr.offerCash || 0) + (tr.requestCash || 0);
+  const toNext = toPrev + (tr.offerCash || 0) - (tr.requestCash || 0);
+
+  const updates = {
+    pendingTrade: null,
+    [`players/${fromP.id}/money`]: fromNext,
+    [`players/${toP.id}/money`]: toNext,
+    logs: pushLogs(roomState.logs, `✅ ${fromP.name} ve ${toP.name} arasındaki takas anlaşması tamamlandı!`)
+  };
+  offerIds.forEach(id => { updates[`properties/${id}/owner`] = toP.id; });
+  reqIds.forEach(id => { updates[`properties/${id}/owner`] = fromP.id; });
+  await patchRoomState(updates);
+}
+
+// GERÇEKÇİ İFLAS
+async function handlePlayerBankruptcy(player, extraLogs = [], extraUpdates = {}, creditorId = null) {
+  playSfx("alert");
+  const props = roomState.properties || {};
+  const updates = { ...extraUpdates, [`players/${player.id}/bankrupt`]: true, [`players/${player.id}/money`]: 0, pendingDebt: null };
+  const playerCash = Math.max(0, player.money);
+  const creditor = creditorId ? roomState.players?.[creditorId] : null;
+  let inheritLog = "";
+
+  if (creditor && !creditor.bankrupt) {
+    const credPrev = creditor.money;
+    const credNext = credPrev + playerCash;
+    updates[`players/${creditor.id}/money`] = credNext;
+    let transferredCount = 0;
+
+    Object.keys(props).forEach(tid => {
+      if (props[tid]?.owner === player.id) {
+        updates[`properties/${tid}/owner`] = creditor.id;
+        updates[`properties/${tid}/houses`] = 0;
+        updates[`properties/${tid}/mortgaged`] = true;
+        transferredCount++;
+      }
+    });
+
+    if (playerCash > 0) {
+      updates["lastTransfer"] = makeTransferObj(`${player.name} (İflas)`, creditor.name, playerCash, true);
+    }
+    inheritLog = `🏛️ ${player.name} kasasındaki mevcut ${fmt(playerCash)} nakdi ${fmtBal(credPrev, playerCash, credNext)} ve ${transferredCount} tapusunu (ipotekli olarak) alacaklı ${creditor.name} oyuncusuna devretti.`;
+  } else {
+    Object.keys(props).forEach(tid => {
+      if (props[tid]?.owner === player.id) updates[`properties/${tid}`] = null;
+    });
+    inheritLog = `🏛️ ${player.name} tüm mülklerini bankaya iade ederek oyundan çekildi.`;
+  }
+
+  const allLogs = [...extraLogs, inheritLog];
+  const players = getOrderedPlayers().map(p => p.id === player.id ? { ...p, bankrupt: true } : p);
+  const alive = players.filter(p => !p.bankrupt);
+
+  if (alive.length <= 1) {
+    const winner = alive[0];
+    playSfx("win");
+    updates["phase"] = "ended";
+    updates["winnerId"] = winner ? winner.id : null;
+    updates["logs"] = pushLogs(roomState.logs, [...allLogs, `🏆 OYUN BİTTİ! Şampiyon: ${winner ? winner.name : "Yok"}!`]);
+    await patchRoomState(updates);
+    return;
+  }
+
+  await patchRoomState(updates);
+  const activePlayer = getOrderedPlayers()[roomState.turnIndex % getOrderedPlayers().length];
+  if (activePlayer && activePlayer.id === player.id) {
+    await advanceTurn(allLogs);
+  } else if (allLogs.length > 0) {
+    await patchRoomState({ logs: pushLogs(roomState.logs, allLogs) });
+  }
+}
+
+document.getElementById("bankruptBtn").onclick = async () => {
+  if (isSpectator) return;
+  const myId = getMyId();
+  const me = roomState.players?.[myId];
+  if (!me || me.bankrupt) return;
+  if (!confirm("İflas edip oyundan çekilmek istediğinize emin misiniz?")) return;
+  const debtCreditor = (roomState.phase === "debt" && roomState.pendingDebt?.creditorId) ? roomState.pendingDebt.creditorId : null;
+  await handlePlayerBankruptcy(me, [`🏳️ ${me.name} iflas etti ve oyundan çekildi!`], {}, debtCreditor);
+};
+
+// KİRA ISI HARİTASI & İSTATİSTİK MODALI
+document.getElementById("openHeatmapBtn").onclick = () => {
+  if (!roomState) return;
+  const stats = roomState.tileStats || {};
+  const props = roomState.properties || {};
+  const players = roomState.players || {};
+
+  const enriched = TILES.map(t => ({
+    ...t,
+    visits: stats[t.id]?.visits || 0,
+    rentTotal: stats[t.id]?.rentTotal || 0,
+    ownerId: props[t.id]?.owner || null
+  }));
+
+  const topRentTiles = [...enriched].filter(t => t.rentTotal > 0).sort((a, b) => b.rentTotal - a.rentTotal).slice(0, 8);
+  const topVisitedTiles = [...enriched].filter(t => t.visits > 0).sort((a, b) => b.visits - a.visits).slice(0, 8);
+  const maxRent = topRentTiles[0]?.rentTotal || 1;
+  const maxVisits = topVisitedTiles[0]?.visits || 1;
+
+  const body = document.getElementById("heatmapBody");
+  body.innerHTML = `
+    <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2">
+      <div class="font-black text-emerald-400 text-sm uppercase">💰 En Çok Kira Kazandıran Mülkler</div>
+      ${topRentTiles.length === 0 ? `<div class="text-slate-400 text-xs">Henüz kira tahsilatı gerçekleşmedi.</div>` : topRentTiles.map((t, i) => {
+        const pct = Math.max(8, Math.round((t.rentTotal / maxRent) * 100));
+        const ownerName = t.ownerId && players[t.ownerId] ? players[t.ownerId].name : "Banka";
+        return `
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs font-bold">
+              <span>${i + 1}. ${esc(t.name)} <span class="text-slate-400">(${esc(ownerName)})</span></span>
+              <span class="text-emerald-400 font-black">${fmt(t.rentTotal)}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-r from-amber-500 to-rose-500" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+
+    <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2">
+      <div class="font-black text-sky-400 text-sm uppercase">👣 En Çok Ziyaret Edilen Kareler (Isı Haritası)</div>
+      ${topVisitedTiles.length === 0 ? `<div class="text-slate-400 text-xs">Henüz hamle yapılmadı.</div>` : topVisitedTiles.map((t, i) => {
+        const pct = Math.max(8, Math.round((t.visits / maxVisits) * 100));
+        return `
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs font-bold">
+              <span>${i + 1}. ${esc(t.name)}</span>
+              <span class="text-sky-300 font-black">${t.visits} Kez</span>
+            </div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-r from-sky-500 to-indigo-500" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+  document.getElementById("heatmapModal").classList.remove("hidden");
+};
+
+// Rekorlar ve Oyun Sonu
+document.getElementById("openRecordsBtn").onclick = async () => {
+  const modal = document.getElementById("recordsModal");
+  const body = document.getElementById("recordsBody");
+  body.innerHTML = "Yükleniyor...";
+  modal.classList.remove("hidden");
+  try {
+    const snap = await get(ref(db, "records"));
+    const data = snap.val();
+    if (!data) {
+      body.innerHTML = `<div class="text-center py-4 text-slate-400 text-sm">Henüz kaydedilmiş bir maç rekoru yok. İlk şampiyon sen ol!</div>`;
+      return;
+    }
+    const entries = Object.values(data).sort((a, b) => (b.wins || 0) - (a.wins || 0)).slice(0, 8);
+    body.innerHTML = entries.map((r, i) => `
+      <div class="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border border-slate-700">
+        <div>
+          <div class="font-black text-white text-sm">${i === 0 ? "👑" : `#${i + 1}`} ${esc(r.name)}</div>
+          <div class="text-xs text-slate-400">En Yüksek Servet: ${fmt(r.maxNetWorth)}</div>
+        </div>
+        <div class="text-right">
+          <div class="text-sm font-black text-amber-400">${r.wins} Galibiyet</div>
+        </div>
+      </div>
+    `).join("");
+  } catch (e) {
+    body.innerHTML = `<div class="text-red-400 text-sm">Rekorlar yüklenemedi.</div>`;
+  }
+};
 
 async function handleGameOverScreen(players) {
   const modal = document.getElementById("gameOverModal");
@@ -2413,679 +3450,140 @@ async function handleGameOverScreen(players) {
     return;
   }
 
-  if (gameMode === "single") localStorage.removeItem(SINGLE_SAVE_KEY);
-
+  localStorage.removeItem(SINGLE_SAVE_KEY);
   const props = roomState.properties || {};
   const stats = players.map(p => {
     const ownedTiles = TILES.filter(t => props[t.id]?.owner === p.id);
-    const propValue = ownedTiles.reduce((acc, t) => {
-      const h = props[t.id]?.houses || 0;
-      const baseVal = props[t.id]?.mortgaged ? (t.price / 2) : t.price;
-      return acc + baseVal + (h * (t.houseCost || 0));
-    }, 0);
-    return { ...p, propCount: ownedTiles.length, propValue, netWorth: p.bankrupt ? 0 : (p.money + propValue) };
+    const propVal = ownedTiles.reduce((sum, t) => sum + t.price + ((props[t.id]?.houses || 0) * (t.houseCost || 0)), 0);
+    return { ...p, propCount: ownedTiles.length, netWorth: p.money + propVal };
   }).sort((a, b) => b.netWorth - a.netWorth);
 
-  const winner = stats[0];
+  const winner = players.find(p => p.id === roomState.winnerId) || stats[0];
   document.getElementById("winnerSubtitle").textContent = `Şampiyon: ${winner ? winner.name : "-"}`;
-
-  document.getElementById("gameOverStatsList").innerHTML = stats.map((s, idx) => `
-    <div class="bg-slate-900 p-3 rounded-xl border ${idx === 0 ? 'border-amber-400' : 'border-slate-700'} space-y-1">
-      <div class="flex justify-between font-black text-sm">
-        <span>${idx + 1}. ${esc(s.name)} ${s.bankrupt ? '(İflas)' : ''}</span>
-        <span class="text-emerald-400">${s.netWorth.toLocaleString("tr-TR")} Net Servet</span>
+  document.getElementById("gameOverStatsList").innerHTML = stats.map((s, i) => `
+    <div class="flex items-center justify-between bg-slate-900 p-2.5 rounded-xl border ${i === 0 ? 'border-amber-400' : 'border-slate-700'}">
+      <div>
+        <div class="font-black text-white text-sm">${i === 0 ? "🥇" : `#${i + 1}`} ${esc(s.name)} ${s.bankrupt ? "(İflas)" : ""}</div>
+        <div class="text-xs text-slate-400">Tapu: ${s.propCount} • Kira Geliri: ${fmt(s.rentEarned || 0)}</div>
       </div>
-      <div class="flex justify-between text-[11px] text-slate-400">
-        <span>Nakit: <b>${s.money.toLocaleString("tr-TR")}</b></span>
-        <span>Mülk: <b>${s.propCount} Tapu</b></span>
-        <span>Kira Geliri: <b>${(s.rentEarned || 0).toLocaleString("tr-TR")}</b></span>
+      <div class="text-right">
+        <div class="text-sm font-black text-emerald-400">${fmt(s.netWorth)}</div>
+        <div class="text-[11px] text-slate-400">Net Servet</div>
       </div>
     </div>
   `).join("");
 
   modal.classList.remove("hidden");
 
-  if (!gameOverRecorded && !isSpectator && roomState.hostId === getMyId() && winner && !winner.isBot) {
+  if (!gameOverRecorded && winner && !winner.isBot && !isSpectator && winner.id === getMyId()) {
     gameOverRecorded = true;
-    await updateGlobalRecords(stats);
-  }
-}
-
-async function updateGlobalRecords(stats) {
-  await ensureAuth();
-  const recRef = ref(db, "records");
-  await runTransaction(recRef, (curr) => {
-    const data = curr || {};
-    stats.filter(s => !s.isBot).forEach(s => {
-      if (!data.maxMoney || s.money > data.maxMoney.value) data.maxMoney = { name: s.name, value: s.money };
-      if (!data.maxNetWorth || s.netWorth > data.maxNetWorth.value) data.maxNetWorth = { name: s.name, value: s.netWorth };
-      if (!data.maxProps || s.propCount > data.maxProps.value) data.maxProps = { name: s.name, value: s.propCount };
-      if (!data.maxRent || (s.rentEarned || 0) > data.maxRent.value) data.maxRent = { name: s.name, value: s.rentEarned || 0 };
-    });
-    return data;
-  });
-}
-
-document.getElementById("openRecordsBtn").onclick = async () => {
-  const body = document.getElementById("recordsBody");
-  body.innerHTML = `<div class="text-center py-3 text-slate-400">Rekorlar yükleniyor...</div>`;
-  document.getElementById("recordsModal").classList.remove("hidden");
-  try {
-    const snap = await get(ref(db, "records"));
-    const r = snap.val() || {};
-    body.innerHTML = `
-      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700 flex justify-between">
-        <span>💎 En Yüksek Net Servet:</span>
-        <b class="text-amber-400">${r.maxNetWorth ? `${esc(r.maxNetWorth.name)} (${r.maxNetWorth.value.toLocaleString("tr-TR")})` : "Henüz yok"}</b>
-      </div>
-      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700 flex justify-between">
-        <span>💵 En Çok Nakit Para:</span>
-        <b class="text-emerald-400">${r.maxMoney ? `${esc(r.maxMoney.name)} (${r.maxMoney.value.toLocaleString("tr-TR")})` : "Henüz yok"}</b>
-      </div>
-      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700 flex justify-between">
-        <span>🏠 En Çok Mülk (Tapu):</span>
-        <b class="text-sky-400">${r.maxProps ? `${esc(r.maxProps.name)} (${r.maxProps.value} Tapu)` : "Henüz yok"}</b>
-      </div>
-      <div class="bg-slate-900 p-2.5 rounded-xl border border-slate-700 flex justify-between">
-        <span>📈 En Yüksek Kira Geliri:</span>
-        <b class="text-purple-400">${r.maxRent ? `${esc(r.maxRent.name)} (${r.maxRent.value.toLocaleString("tr-TR")})` : "Henüz yok"}</b>
-      </div>
-    `;
-  } catch (_) {
-    body.innerHTML = `<div class="text-red-400">Rekorlar okunamadı.</div>`;
-  }
-};
-
-// Tapu Senetleri & Toplu İpotek Kaldırma Kolaylığı
-document.getElementById("toggleAllGroupsBtn").onclick = () => {
-  const keys = Object.keys(expandedGroups);
-  const anyClosed = keys.some(k => !expandedGroups[k]);
-  keys.forEach(k => expandedGroups[k] = anyClosed);
-  renderMyDeedsSection();
-};
-
-function renderMyDeedsSection() {
-  if (isSpectator) return;
-  const myId = getMyId();
-  const container = document.getElementById("myDeedsGroupsContainer");
-  const badge = document.getElementById("myPropCountBadge");
-  const redeemAllBtn = document.getElementById("redeemAllMortgagesBtn");
-  container.innerHTML = "";
-
-  const props = roomState?.properties || {};
-  const me = roomState?.players?.[myId];
-  const myTiles = TILES.filter(t => props[t.id]?.owner === myId);
-
-  badge.textContent = `${myTiles.length} Tapu`;
-
-  // Tüm İpotekleri Tek Tıkla Çözme Butonu
-  const mortgagedTiles = myTiles.filter(t => props[t.id]?.mortgaged);
-  if (mortgagedTiles.length > 0 && me) {
-    const totalRedeemCost = mortgagedTiles.reduce((sum, t) => sum + Math.round((t.price / 2) * 1.1), 0);
-    redeemAllBtn.classList.remove("hidden");
-    redeemAllBtn.textContent = `🔓 Tüm İpotekleri Çöz (${mortgagedTiles.length} Tapu • ${(totalRedeemCost / 1000).toFixed(1).replace(".0", "")} Bin)`;
-    redeemAllBtn.disabled = me.money < totalRedeemCost;
-    redeemAllBtn.className = me.money >= totalRedeemCost
-      ? "bg-emerald-600 hover:bg-emerald-500 text-white font-black px-2.5 py-1 rounded-lg text-[11px] shadow"
-      : "bg-slate-700 text-slate-400 font-bold px-2.5 py-1 rounded-lg text-[11px] cursor-not-allowed";
-
-    redeemAllBtn.onclick = guarded(async () => {
-      if (me.money < totalRedeemCost) return alert("Tüm ipotekleri çözmek için bakiyen yetersiz!");
-      playSfx("coin");
-      const updates = {
-        [`players/${myId}/money`]: me.money - totalRedeemCost,
-        logs: pushLogs(roomState.logs, `🔓 ${me.name}, ${mortgagedTiles.length} tapunun ipoteğini toplu olarak çözdü (-${totalRedeemCost.toLocaleString("tr-TR")}).`)
-      };
-      mortgagedTiles.forEach(t => {
-        updates[`properties/${t.id}/mortgaged`] = false;
-      });
-      await patchRoomState(updates);
-    });
-  } else {
-    redeemAllBtn.classList.add("hidden");
-  }
-
-  if (myTiles.length === 0) {
-    container.innerHTML = `<div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 text-center text-xs text-slate-400">Henüz satın alınmış bir tapu senedin bulunmuyor.</div>`;
-    return;
-  }
-
-  GROUP_ORDER.forEach(groupKey => {
-    const groupAllTiles = TILES.filter(t => t.group === groupKey);
-    const myGroupTiles = groupAllTiles.filter(t => props[t.id]?.owner === myId);
-    if (myGroupTiles.length === 0) return;
-
-    if (expandedGroups[groupKey] === undefined) expandedGroups[groupKey] = true;
-
-    const isExpanded = expandedGroups[groupKey];
-    const isFullSet = myGroupTiles.length === groupAllTiles.length;
-    const isPropGroup = myGroupTiles[0].type === "prop";
-    const fullSetUnmortgaged = isPropGroup && ownsFullGroup(myId, groupKey, props, true);
-
-    const stock = getRemainingBankStock(props);
-    const minH = isPropGroup ? Math.min(...myGroupTiles.map(t => props[t.id]?.houses || 0)) : 5;
-    const tilesNeedingBuild = isPropGroup ? myGroupTiles.filter(t => (props[t.id]?.houses || 0) === minH && minH < 5) : [];
-    const bulkCost = tilesNeedingBuild.reduce((sum, t) => sum + t.houseCost, 0);
-    const hasStockForBulk = minH === 4 ? stock.hotelsLeft >= tilesNeedingBuild.length : stock.housesLeft >= tilesNeedingBuild.length;
-    const canBulkBuild = fullSetUnmortgaged && tilesNeedingBuild.length > 1 && me && me.money >= bulkCost && hasStockForBulk;
-
-    // Grup içi ipotekli tapular varsa grup başlığında hızlı çözme butonu
-    const groupMortgaged = myGroupTiles.filter(t => props[t.id]?.mortgaged);
-    const groupRedeemCost = groupMortgaged.reduce((s, t) => s + Math.round((t.price / 2) * 1.1), 0);
-    const canGroupRedeem = groupMortgaged.length > 0 && me && me.money >= groupRedeemCost;
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "rounded-xl border border-slate-700 bg-slate-900/90 overflow-hidden shadow";
-
-    const headerBar = document.createElement("div");
-    headerBar.style.background = GROUP_COLORS[groupKey] || "#334155";
-    headerBar.className = "px-3 py-2 flex items-center justify-between cursor-pointer text-white gap-1 flex-wrap";
-    headerBar.innerHTML = `
-      <div class="flex items-center gap-2">
-        <span class="text-xs font-black">${isExpanded ? "▼" : "▶"} ${GROUP_LABELS[groupKey]}</span>
-        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-black/40 border border-white/30">
-          ${myGroupTiles.length}/${groupAllTiles.length} ${isFullSet && isPropGroup ? "• TAM SET (2x)" : ""}
-        </span>
-      </div>
-      <div class="flex items-center gap-1.5">
-        ${canGroupRedeem ? `<button class="group-redeem-btn bg-amber-400 hover:bg-amber-300 text-slate-950 font-black px-2 py-1 rounded-lg text-[10px] shadow">
-          🔓 İpotek Çöz (${(groupRedeemCost/1000).toFixed(1).replace(".0","")}B)
-        </button>` : ""}
-        ${canBulkBuild ? `<button class="bulk-build-btn bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-2.5 py-1 rounded-lg text-[10px] shadow">
-          Tüm Gruba ${minH === 4 ? "+Otel" : "+1 Kat"} (${bulkCost/1000}B)
-        </button>` : ""}
-      </div>
-    `;
-
-    headerBar.onclick = (e) => {
-      if (e.target.closest(".bulk-build-btn") || e.target.closest(".group-redeem-btn")) return;
-      expandedGroups[groupKey] = !expandedGroups[groupKey];
-      renderMyDeedsSection();
-    };
-
-    const groupRedeemBtn = headerBar.querySelector(".group-redeem-btn");
-    if (groupRedeemBtn) {
-      groupRedeemBtn.onclick = guarded(async (e) => {
-        e.stopPropagation();
-        playSfx("coin");
-        const updates = {
-          [`players/${myId}/money`]: me.money - groupRedeemCost,
-          logs: pushLogs(roomState.logs, `🔓 ${me.name}, ${GROUP_LABELS[groupKey]} ipoteklerini çözdü (-${groupRedeemCost.toLocaleString("tr-TR")}).`)
+    const winStat = stats.find(s => s.id === winner.id);
+    try {
+      await runTransaction(ref(db, `records/${winner.id}`), (curr) => {
+        if (!curr) return { name: winner.name, wins: 1, maxNetWorth: winStat?.netWorth || winner.money };
+        return {
+          name: winner.name,
+          wins: (curr.wins || 0) + 1,
+          maxNetWorth: Math.max(curr.maxNetWorth || 0, winStat?.netWorth || 0)
         };
-        groupMortgaged.forEach(t => { updates[`properties/${t.id}/mortgaged`] = false; });
-        await patchRoomState(updates);
       });
-    }
-
-    const bulkBtn = headerBar.querySelector(".bulk-build-btn");
-    if (bulkBtn) {
-      bulkBtn.onclick = guarded(async (e) => {
-        e.stopPropagation();
-        if (me.money < bulkCost) return alert("Toplu inşaat için yetersiz bakiye!");
-        playSfx("build");
-        const updates = {
-          [`players/${myId}/money`]: me.money - bulkCost,
-          logs: pushLogs(roomState.logs, `🏗️ ${me.name}, ${GROUP_LABELS[groupKey]} tüm arsalarına toplu ${minH === 4 ? "Otel" : "Ev"} inşa etti (-${bulkCost.toLocaleString("tr-TR")}).`)
-        };
-        tilesNeedingBuild.forEach(t => {
-          updates[`properties/${t.id}/houses`] = (props[t.id]?.houses || 0) + 1;
-        });
-        await patchRoomState(updates);
-      });
-    }
-
-    wrapper.appendChild(headerBar);
-
-    if (isExpanded) {
-      const cardsGrid = document.createElement("div");
-      cardsGrid.className = "p-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2.5";
-
-      myGroupTiles.forEach(t => {
-        const pd = props[t.id];
-        const canBuild = fullSetUnmortgaged && !pd.mortgaged && canBuildEvenly(t, props);
-        const canSell = t.type === "prop" && canSellEvenly(t, props);
-        const groupHasNoHouses = t.type !== "prop" || groupAllTiles.every(gt => (props[gt.id]?.houses || 0) === 0);
-
-        const headerBg = GROUP_COLORS[t.group] || "#334155";
-        const hCount = pd.houses || 0;
-        const effectiveBaseRent = isFullSet && hCount === 0 ? t.rent?.[0] * 2 : t.rent?.[0];
-        const redeemCost = Math.round((t.price / 2) * 1.1);
-        const canAffordRedeem = me && me.money >= redeemCost;
-
-        const card = document.createElement("div");
-        card.className = "bg-white text-slate-900 rounded-xl border-2 border-slate-400 overflow-hidden shadow-md flex flex-col justify-between";
-
-        let rentRows = "";
-        if (t.type === "prop") {
-          rentRows = `
-            <div class="flex justify-between"><span>Arsa Kirası ${isFullSet && hCount === 0 ? '<b class="text-emerald-700">(2x)</b>' : ''}:</span><b>${effectiveBaseRent.toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between"><span>1 Ev:</span><b>${t.rent[1].toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between"><span>2 Ev:</span><b>${t.rent[2].toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between"><span>3 Ev:</span><b>${t.rent[3].toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between"><span>4 Ev:</span><b>${t.rent[4].toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between"><span>Otel (1🏨):</span><b>${t.rent[5].toLocaleString("tr-TR")}</b></div>
-            <div class="flex justify-between border-t border-slate-300 pt-0.5 mt-0.5"><span>Ev Maliyeti:</span><b>${t.houseCost.toLocaleString("tr-TR")}</b></div>
-          `;
-        } else if (t.type === "station") {
-          rentRows = `
-            <div>1 İskele/Gar: <b>2.500</b></div>
-            <div>2 İskele/Gar: <b>5.000</b></div>
-            <div>3 İskele/Gar: <b>10.000</b></div>
-            <div>4 İskele/Gar: <b>20.000</b></div>
-          `;
-        } else {
-          rentRows = `
-            <div>1 İdare: <b>Zar x 400</b></div>
-            <div>2 İdare: <b>Zar x 1.000</b></div>
-          `;
-        }
-
-        const mortBtnClass = pd.mortgaged
-          ? (canAffordRedeem ? "bg-emerald-600 text-white" : "bg-slate-400 text-slate-800")
-          : "bg-amber-600 text-white";
-        const mortBtnLabel = pd.mortgaged
-          ? (canAffordRedeem ? `İpotek Çöz (-${redeemCost/1000}B)` : `Eksik: ${(redeemCost - me.money)/1000}B`)
-          : `İpotek Et (+${(t.price/2)/1000}B)`;
-
-        card.innerHTML = `
-          <div>
-            <div style="background:${headerBg}" class="p-1.5 text-center text-white font-black text-xs tracking-wide border-b-2 border-slate-800">
-              <div class="truncate">${esc(t.name)}</div>
-            </div>
-            <div class="p-2 text-[10px] space-y-0.5 font-semibold">
-              ${rentRows}
-              <div class="flex justify-between text-slate-600 pt-0.5"><span>İpotek Değeri:</span><b>${(t.price / 2).toLocaleString("tr-TR")}</b></div>
-              ${hCount > 0 ? `<div class="text-center font-black ${hCount === 5 ? 'text-red-600' : 'text-emerald-700'} pt-0.5">Durum: ${hCount === 5 ? "1🏨 Otel" : hCount + " Ev"}</div>` : ""}
-              ${pd.mortgaged ? `<div class="text-center font-black text-red-600 pt-0.5">⚠️ İPOTEKLİ</div>` : ""}
-            </div>
-          </div>
-          <div class="p-1.5 bg-slate-100 border-t border-slate-300 flex flex-wrap gap-1">
-            ${canBuild ? `<button class="deed-build flex-1 bg-emerald-600 text-white font-black py-1 rounded text-[10px]">${hCount === 4 ? "+Otel" : "+Ev"} (${t.houseCost/1000}B)</button>` : ""}
-            ${canSell ? `<button class="deed-sell flex-1 bg-rose-600 text-white font-black py-1 rounded text-[10px]">Yapı Sat (+${(t.houseCost/2)/1000}B)</button>` : ""}
-            ${groupHasNoHouses ? `<button class="deed-mort flex-1 ${mortBtnClass} font-black py-1 rounded text-[10px]">${mortBtnLabel}</button>` : ""}
-          </div>
-        `;
-
-        const buildBtn = card.querySelector(".deed-build");
-        if (buildBtn) {
-          buildBtn.onclick = guarded(async () => {
-            if (me.money < t.houseCost) return alert("Yetersiz bakiye!");
-            playSfx("build");
-            await patchRoomState({
-              [`players/${myId}/money`]: me.money - t.houseCost,
-              [`properties/${t.id}/houses`]: hCount + 1,
-              logs: pushLogs(roomState.logs, `${me.name}, ${t.name} üzerine ${hCount + 1 === 5 ? "Otel (1🏨)" : "Ev"} inşa etti.`)
-            });
-          });
-        }
-
-        const sellBtn = card.querySelector(".deed-sell");
-        if (sellBtn) {
-          sellBtn.onclick = guarded(async () => {
-            const refund = t.houseCost / 2;
-            playSfx("coin");
-            await patchRoomState({
-              [`players/${myId}/money`]: me.money + refund,
-              [`properties/${t.id}/houses`]: hCount - 1,
-              logs: pushLogs(roomState.logs, `${me.name}, ${t.name} üzerindeki yapıyı sattı (+${refund.toLocaleString("tr-TR")}).`)
-            });
-          });
-        }
-
-        const mortBtn = card.querySelector(".deed-mort");
-        if (mortBtn) {
-          mortBtn.onclick = guarded(async () => {
-            const val = t.price / 2;
-            if (!pd.mortgaged) {
-              playSfx("coin");
-              await patchRoomState({
-                [`players/${myId}/money`]: me.money + val,
-                [`properties/${t.id}/mortgaged`]: true,
-                logs: pushLogs(roomState.logs, `${me.name}, ${t.name} tapusunu ipotek ettirdi (+${val.toLocaleString("tr-TR")}).`)
-              });
-            } else {
-              if (me.money < redeemCost) return alert(`İpotek çözmek için ${(redeemCost - me.money).toLocaleString("tr-TR")} daha gerekiyor!`);
-              playSfx("pay");
-              await patchRoomState({
-                [`players/${myId}/money`]: me.money - redeemCost,
-                [`properties/${t.id}/mortgaged`]: false,
-                logs: pushLogs(roomState.logs, `${me.name}, ${t.name} ipoteğini kaldırdı (-${redeemCost.toLocaleString("tr-TR")}).`)
-              });
-            }
-          });
-        }
-
-        cardsGrid.appendChild(card);
-      });
-
-      wrapper.appendChild(cardsGrid);
-    }
-
-    container.appendChild(wrapper);
-  });
+    } catch (_) {}
+  }
 }
 
-// Takas Sistemi
-window.adjustCashInput = (inputId, delta) => {
-  const inp = document.getElementById(inputId);
-  if (!inp) return;
-  const curr = parseInt(inp.value) || 0;
-  inp.value = Math.max(0, curr + delta);
-};
-
-document.getElementById("openTradeBtn").onclick = () => {
-  if (isSpectator) return;
-  const myId = getMyId();
-  const body = document.getElementById("tradeModalBody");
-  const allActivePlayers = getOrderedPlayers().filter(p => !p.bankrupt);
-  const players = allActivePlayers.filter(p => p.id !== myId);
-  const props = roomState?.properties || {};
-  const me = roomState?.players?.[myId];
-  const myTiles = TILES.filter(t => props[t.id]?.owner === myId && (props[t.id]?.houses || 0) === 0);
-
-  if (players.length === 0) {
-    body.innerHTML = `<div class="text-slate-400 text-center py-4">Takas yapılacak aktif rakip yok.</div>`;
-    document.getElementById("tradeModal").classList.remove("hidden");
-    return;
-  }
-
-  const balancesSummaryHTML = `
-    <div class="bg-slate-950/90 border border-slate-700 rounded-xl p-2">
-      <div class="text-[9px] font-black text-slate-400 uppercase mb-1">💰 Masadaki Oyuncuların Mevcut Bakiyeleri:</div>
-      <div class="grid grid-cols-2 gap-1.5 text-[10px]">
-        ${allActivePlayers.map(p => {
-          const pawn = PAWNS[p.pawn] || PAWNS[0];
-          return `
-            <div class="flex items-center justify-between bg-slate-900 px-2 py-1 rounded border border-slate-800">
-              <span class="truncate font-bold text-slate-200">${pawn.icon} ${esc(p.name)}</span>
-              <span class="font-black text-emerald-400 ml-1">${p.money.toLocaleString("tr-TR")}</span>
-            </div>
-          `;
-        }).join("")}
-      </div>
-    </div>
-  `;
-
-  body.innerHTML = `
-    ${balancesSummaryHTML}
-    <div>
-      <label class="block font-bold mb-1">Teklif Gönderilecek Oyuncu:</label>
-      <select id="tradeTargetSel" class="w-full bg-slate-900 border border-slate-600 rounded-lg p-2 text-white font-bold">
-        ${players.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (Bakiye: ${p.money.toLocaleString("tr-TR")})</option>`).join("")}
-      </select>
-    </div>
-    <div class="grid grid-cols-2 gap-2.5">
-      <div class="bg-slate-900 p-2 rounded-xl border border-emerald-700/60 space-y-1.5">
-        <div class="font-black text-emerald-400">Senin Vereceklerin:</div>
-        <div class="max-h-28 overflow-y-auto space-y-1 pr-1" id="givePropsCheckboxes">
-          ${myTiles.length === 0 ? '<div class="text-slate-500 text-[10px]">Takasa uygun mülk yok</div>' :
-            myTiles.map(t => `
-              <label class="flex items-center gap-1.5 bg-slate-800 px-1.5 py-1 rounded cursor-pointer">
-                <input type="checkbox" value="${t.id}" class="give-prop-cb accent-emerald-500">
-                <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${GROUP_COLORS[t.group]}"></span>
-                <span class="truncate text-[10px] font-bold">${esc(t.name)}</span>
-              </label>
-            `).join("")}
-        </div>
-        ${(me?.jailCards || 0) > 0 ? `
-          <label class="flex items-center gap-1.5 bg-purple-950/60 border border-purple-700 px-1.5 py-1 rounded cursor-pointer text-[10px] font-bold text-purple-200">
-            <input type="checkbox" id="giveJailCardCb" class="accent-purple-500">
-            <span>🎟️ Kodes Çıkış Kartı Ver</span>
-          </label>
-        ` : ""}
-        <div>
-          <span class="text-[10px] text-slate-400">Nakit Ekle:</span>
-          <div class="flex items-center gap-1 mt-0.5">
-            <button type="button" onclick="adjustCashInput('tradeGiveCash', -1000)" class="bg-slate-700 hover:bg-slate-600 text-white font-black px-2 py-1 rounded text-xs">-1B</button>
-            <input id="tradeGiveCash" type="number" value="0" step="1000" min="0" class="w-full min-w-0 text-center bg-slate-800 border border-slate-600 rounded-lg p-1 text-white font-bold text-xs">
-            <button type="button" onclick="adjustCashInput('tradeGiveCash', 1000)" class="bg-emerald-700 hover:bg-emerald-600 text-white font-black px-2 py-1 rounded text-xs">+1B</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-slate-900 p-2 rounded-xl border border-sky-700/60 space-y-1.5">
-        <div class="font-black text-sky-400">İstediklerin:</div>
-        <div class="max-h-28 overflow-y-auto space-y-1 pr-1" id="wantPropsCheckboxes"></div>
-        <div id="wantJailCardArea"></div>
-        <div>
-          <span class="text-[10px] text-slate-400">Nakit İste:</span>
-          <div class="flex items-center gap-1 mt-0.5">
-            <button type="button" onclick="adjustCashInput('tradeWantCash', -1000)" class="bg-slate-700 hover:bg-slate-600 text-white font-black px-2 py-1 rounded text-xs">-1B</button>
-            <input id="tradeWantCash" type="number" value="0" step="1000" min="0" class="w-full min-w-0 text-center bg-slate-800 border border-slate-600 rounded-lg p-1 text-white font-bold text-xs">
-            <button type="button" onclick="adjustCashInput('tradeWantCash', 1000)" class="bg-sky-700 hover:bg-sky-600 text-white font-black px-2 py-1 rounded text-xs">+1B</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <button id="sendTradeBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-black py-2.5 rounded-xl shadow-lg">Takas Teklifi Gönder</button>
-  `;
-
-  const targetSel = document.getElementById("tradeTargetSel");
-  const wantBox = document.getElementById("wantPropsCheckboxes");
-  const wantJailArea = document.getElementById("wantJailCardArea");
-
-  const refreshTargetProps = () => {
-    const tid = targetSel.value;
-    const targetPlayer = roomState.players[tid];
-    const tTiles = TILES.filter(t => props[t.id]?.owner === tid && (props[t.id]?.houses || 0) === 0);
-    wantBox.innerHTML = tTiles.length === 0
-      ? '<div class="text-slate-500 text-[10px]">Rakibin uygun mülkü yok</div>'
-      : tTiles.map(t => `
-          <label class="flex items-center gap-1.5 bg-slate-800 px-1.5 py-1 rounded cursor-pointer">
-            <input type="checkbox" value="${t.id}" class="want-prop-cb accent-sky-500">
-            <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${GROUP_COLORS[t.group]}"></span>
-            <span class="truncate text-[10px] font-bold">${esc(t.name)} (${t.price/1000}B)</span>
-          </label>
-        `).join("");
-
-    wantJailArea.innerHTML = (targetPlayer?.jailCards || 0) > 0
-      ? `<label class="flex items-center gap-1.5 bg-purple-950/60 border border-purple-700 px-1.5 py-1 rounded cursor-pointer text-[10px] font-bold text-purple-200">
-          <input type="checkbox" id="wantJailCardCb" class="accent-purple-500">
-          <span>🎟️ Kodes Çıkış Kartı İste</span>
-         </label>`
-      : "";
-  };
-  targetSel.onchange = refreshTargetProps;
-  refreshTargetProps();
-
-  document.getElementById("sendTradeBtn").onclick = guarded(async () => {
-    const tid = targetSel.value;
-    const target = roomState.players[tid];
-    const givePropIds = [...document.querySelectorAll(".give-prop-cb:checked")].map(el => parseInt(el.value));
-    const wantPropIds = [...document.querySelectorAll(".want-prop-cb:checked")].map(el => parseInt(el.value));
-    const giveJailCard = !!document.getElementById("giveJailCardCb")?.checked;
-    const wantJailCard = !!document.getElementById("wantJailCardCb")?.checked;
-    const giveCash = Math.max(0, parseInt(document.getElementById("tradeGiveCash").value) || 0);
-    const wantCash = Math.max(0, parseInt(document.getElementById("tradeWantCash").value) || 0);
-
-    if (me.money < giveCash || target.money < wantCash) return alert("Nakit bakiyesi yetersiz!");
-    if (givePropIds.length === 0 && wantPropIds.length === 0 && giveCash === 0 && wantCash === 0 && !giveJailCard && !wantJailCard) {
-      return alert("En az bir varlık veya nakit seçmelisiniz.");
-    }
-
-    const tradePayload = {
-      fromId: myId,
-      fromName: me.name,
-      toId: tid,
-      toName: target.name,
-      givePropIds,
-      wantPropIds,
-      giveCash,
-      wantCash,
-      giveJailCard,
-      wantJailCard
-    };
-
-    if (target.isBot) {
-      const botProf = getBotProfile();
-      const giveVal = giveCash + (giveJailCard ? 5000 : 0) + givePropIds.reduce((s, id) => {
-        const t = TILES[id];
-        const gTiles = TILES.filter(gt => gt.group === t.group);
-        const botHasOthers = gTiles.filter(gt => gt.id !== id && props[gt.id]?.owner === target.id).length === gTiles.length - 1;
-        return s + t.price * (botHasOthers ? 1.5 : 1);
-      }, 0);
-
-      const wantVal = wantCash + (wantJailCard ? 5000 : 0) + wantPropIds.reduce((s, id) => {
-        const t = TILES[id];
-        const gTiles = TILES.filter(gt => gt.group === t.group);
-        const playerCompletesSet = gTiles.filter(gt => gt.id !== id && props[gt.id]?.owner === myId).length === gTiles.length - 1;
-        return s + t.price * (playerCompletesSet ? botProf.tradeKeepMult : 1.05);
-      }, 0);
-
-      if (giveVal >= wantVal) {
-        await executeTrade(tradePayload);
-      } else {
-        await patchRoomState({
-          logs: pushLogs(roomState.logs, `❌ ${target.name} (${botProf.label}), ${me.name} oyuncusunun takas teklifini yetersiz buldu ve reddetti.`)
-        });
-        alert(`${target.name} teklifi adil bulmadı ve reddetti!`);
-      }
+function handleSharedCardPopup() {
+  const card = roomState.lastCard;
+  if (card && card.id !== lastShownCardId) {
+    lastShownCardId = card.id;
+    playSfx("card");
+    const frame = document.getElementById("cardOuterFrame");
+    const typeEl = document.getElementById("cardModalType");
+    if (card.isChance) {
+      frame.className = "bg-amber-50 text-slate-900 border-4 border-orange-500 rounded-2xl w-full max-w-[360px] min-h-[235px] p-5 flex flex-col justify-between shadow-2xl relative";
+      typeEl.className = "text-lg font-black uppercase tracking-widest text-orange-600 mt-1";
     } else {
-      await patchRoomState({
-        pendingTrade: tradePayload,
-        logs: pushLogs(roomState.logs, `📩 ${me.name}, ${target.name} oyuncusuna takas teklifi gönderdi.`)
-      });
+      frame.className = "bg-sky-50 text-slate-900 border-4 border-sky-600 rounded-2xl w-full max-w-[360px] min-h-[235px] p-5 flex flex-col justify-between shadow-2xl relative";
+      typeEl.className = "text-lg font-black uppercase tracking-widest text-sky-700 mt-1";
     }
-    closeModal("tradeModal");
-  });
+    document.getElementById("cardModalDrawer").textContent = `${card.drawer} kart çekti`;
+    typeEl.textContent = card.title;
+    document.getElementById("cardModalText").textContent = card.text;
+    document.getElementById("cardModal").classList.remove("hidden");
+  }
+}
 
-  document.getElementById("tradeModal").classList.remove("hidden");
+function handleTransferToast() {
+  const tr = roomState.lastTransfer;
+  if (tr && tr.id !== lastTransferId) {
+    lastTransferId = tr.id;
+    playSfx(tr.positive ? "coin" : "pay");
+    const boardCenter = document.querySelector(".board-center");
+    if (boardCenter) {
+      const el = document.createElement("div");
+      el.className = `transfer-toast px-3.5 py-1.5 rounded-full font-black text-xs sm:text-sm shadow-xl border border-white/80 whitespace-nowrap ${tr.positive ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`;
+      el.textContent = tr.text;
+      boardCenter.appendChild(el);
+      setTimeout(() => el.remove(), 2400);
+    }
+  }
+}
+
+window.dismissCardModal = () => {
+  document.getElementById("cardModal").classList.add("hidden");
 };
-
-function handleIncomingTrade() {
-  const modal = document.getElementById("incomingTradeModal");
-  const tr = roomState.pendingTrade;
-  if (isSpectator || !tr || tr.toId !== getMyId()) {
-    modal.classList.add("hidden");
-    return;
-  }
-
-  const giveIds = Array.isArray(tr.givePropIds) ? tr.givePropIds : [];
-  const wantIds = Array.isArray(tr.wantPropIds) ? tr.wantPropIds : [];
-
-  const givePropNames = giveIds.length > 0 ? giveIds.map(id => esc(TILES[id]?.name)).join(", ") : "Mülk yok";
-  const wantPropNames = wantIds.length > 0 ? wantIds.map(id => esc(TILES[id]?.name)).join(", ") : "Mülk yok";
-
-  document.getElementById("incomingTradeDetails").innerHTML = `
-    <div class="font-bold text-white"><b>${esc(tr.fromName)}</b> sana bir takas teklif etti:</div>
-    <div class="p-2 bg-slate-800 rounded-lg border border-emerald-700/50">
-      <div class="text-emerald-400 font-bold">Sana Verecekleri:</div>
-      <div>• Mülkler: <b>${givePropNames}</b></div>
-      <div>• Nakit: <b>${(tr.giveCash || 0).toLocaleString("tr-TR")}</b></div>
-      ${tr.giveJailCard ? `<div>• Ekstra: <b>🎟️ 1 Kodes Çıkış Kartı</b></div>` : ""}
-    </div>
-    <div class="p-2 bg-slate-800 rounded-lg border border-amber-700/50">
-      <div class="text-amber-400 font-bold">Senden İstedikleri:</div>
-      <div>• Mülkler: <b>${wantPropNames}</b></div>
-      <div>• Nakit: <b>${(tr.wantCash || 0).toLocaleString("tr-TR")}</b></div>
-      ${tr.wantJailCard ? `<div>• Ekstra: <b>🎟️ 1 Kodes Çıkış Kartı</b></div>` : ""}
-    </div>
-  `;
-
-  document.getElementById("rejectTradeBtn").onclick = async () => {
-    await patchRoomState({
-      pendingTrade: null,
-      logs: pushLogs(roomState.logs, `❌ ${tr.toName}, ${tr.fromName} oyuncusunun takas teklifini reddetti.`)
-    });
-  };
-
-  document.getElementById("acceptTradeBtn").onclick = guarded(async () => {
-    await executeTrade(tr);
-  });
-
-  modal.classList.remove("hidden");
-}
-
-async function executeTrade(tr) {
-  const sender = roomState.players[tr.fromId];
-  const receiver = roomState.players[tr.toId];
-  const props = roomState.properties || {};
-  if (!sender || !receiver) return;
-
-  const giveIds = Array.isArray(tr.givePropIds) ? tr.givePropIds : [];
-  const wantIds = Array.isArray(tr.wantPropIds) ? tr.wantPropIds : [];
-
-  const validGive = giveIds.every(id => props[id]?.owner === tr.fromId && (props[id]?.houses || 0) === 0);
-  const validWant = wantIds.every(id => props[id]?.owner === tr.toId && (props[id]?.houses || 0) === 0);
-  if (!validGive || !validWant || sender.money < (tr.giveCash || 0) || receiver.money < (tr.wantCash || 0)) {
-    await patchRoomState({
-      pendingTrade: null,
-      logs: pushLogs(roomState.logs, `⚠️ Takas koşulları değiştiği için işlem otomatik iptal edildi.`)
-    });
-    return;
-  }
-
-  playSfx("coin");
-  const updates = { pendingTrade: null };
-  updates[`players/${tr.fromId}/money`] = sender.money - (tr.giveCash || 0) + (tr.wantCash || 0);
-  updates[`players/${tr.toId}/money`] = receiver.money + (tr.giveCash || 0) - (tr.wantCash || 0);
-
-  giveIds.forEach(id => { updates[`properties/${id}/owner`] = tr.toId; });
-  wantIds.forEach(id => { updates[`properties/${id}/owner`] = tr.fromId; });
-
-  let sJail = sender.jailCards || 0;
-  let rJail = receiver.jailCards || 0;
-  if (tr.giveJailCard && sJail > 0) { sJail -= 1; rJail += 1; }
-  if (tr.wantJailCard && rJail > 0) { rJail -= 1; sJail += 1; }
-  updates[`players/${tr.fromId}/jailCards`] = sJail;
-  updates[`players/${tr.toId}/jailCards`] = rJail;
-
-  updates["logs"] = pushLogs(roomState.logs, `🤝 ${tr.fromName} ile ${tr.toName} arasındaki takas onaylandı ve tamamlandı!`);
-  await patchRoomState(updates);
-}
 
 function showTileDetails(tile) {
   const header = document.getElementById("tileModalHeader");
   const body = document.getElementById("tileModalBody");
-  header.textContent = tile.name;
   header.style.background = tile.group ? GROUP_COLORS[tile.group] : "#334155";
-
-  const props = roomState?.properties || {};
-  const pData = props[tile.id];
-  const owner = pData?.owner ? roomState.players[pData.owner] : null;
-  const isFullSet = owner && tile.group ? ownsFullGroup(owner.id, tile.group, props) : false;
+  header.textContent = tile.name;
 
   if (tile.type === "prop") {
     body.innerHTML = `
-      <div class="flex justify-between"><span>Fiyat:</span><b>${tile.price.toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>Arsa Kirası:</span><b>${tile.rent[0].toLocaleString("tr-TR")} ${isFullSet ? '(2x Set: ' + (tile.rent[0]*2).toLocaleString("tr-TR") + ')' : ''}</b></div>
-      <div class="flex justify-between"><span>1 Ev:</span><b>${tile.rent[1].toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>2 Ev:</span><b>${tile.rent[2].toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>3 Ev:</span><b>${tile.rent[3].toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>4 Ev:</span><b>${tile.rent[4].toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>Otel (1🏨):</span><b>${tile.rent[5].toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between border-t border-slate-700 pt-1"><span>Ev / Otel Maliyeti:</span><b>${tile.houseCost.toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>Sahibi:</span><b class="text-emerald-400">${owner ? esc(owner.name) : "Satılık"}</b></div>
+      <div class="flex justify-between text-sm"><span>Tapu Fiyatı:</span><b>${fmt(tile.price)}</b></div>
+      <div class="flex justify-between text-sm"><span>Arsa Kirası:</span><b>${fmt(tile.rent[0])}</b></div>
+      <div class="flex justify-between text-sm"><span>1 Ev Kirası:</span><b>${fmt(tile.rent[1])}</b></div>
+      <div class="flex justify-between text-sm"><span>2 Ev Kirası:</span><b>${fmt(tile.rent[2])}</b></div>
+      <div class="flex justify-between text-sm"><span>3 Ev Kirası:</span><b>${fmt(tile.rent[3])}</b></div>
+      <div class="flex justify-between text-sm"><span>4 Ev Kirası:</span><b>${fmt(tile.rent[4])}</b></div>
+      <div class="flex justify-between text-sm text-amber-400"><span>Otel Kirası:</span><b>${fmt(tile.rent[5])}</b></div>
+      <hr class="border-slate-700 my-1">
+      <div class="flex justify-between text-sm"><span>Ev / Otel Maliyeti:</span><b>${fmt(tile.houseCost)}</b></div>
+      <div class="flex justify-between text-sm"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
     `;
   } else if (tile.type === "station") {
     body.innerHTML = `
-      <div class="flex justify-between border-b border-slate-700 pb-1"><span>Satın Alma Fiyatı:</span><b>${tile.price.toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>1 İskele / Gar Sahibi:</span><b>2.500</b></div>
-      <div class="flex justify-between"><span>2 İskele / Gar Sahibi:</span><b>5.000</b></div>
-      <div class="flex justify-between"><span>3 İskele / Gar Sahibi:</span><b>10.000</b></div>
-      <div class="flex justify-between"><span>4 İskele / Gar Sahibi:</span><b>20.000</b></div>
-      <div class="flex justify-between border-t border-slate-700 pt-1"><span>Sahibi:</span><b class="text-emerald-400">${owner ? esc(owner.name) : "Satılık"}</b></div>
+      <div class="flex justify-between text-sm"><span>Tapu Fiyatı:</span><b>${fmt(tile.price)}</b></div>
+      <div class="text-sm">1 İskele/Gar: <b>2.500</b> • 2 Adet: <b>5.000</b></div>
+      <div class="text-sm">3 Adet: <b>10.000</b> • 4 Adet: <b>20.000</b></div>
+      <div class="flex justify-between text-sm mt-1"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
     `;
   } else if (tile.type === "utility") {
     body.innerHTML = `
-      <div class="flex justify-between border-b border-slate-700 pb-1"><span>Satın Alma Fiyatı:</span><b>${tile.price.toLocaleString("tr-TR")}</b></div>
-      <div class="flex justify-between"><span>1 İdare Sahibi:</span><b>Atılan Zar x 400</b></div>
-      <div class="flex justify-between"><span>2 İdare Sahibi:</span><b>Atılan Zar x 1.000</b></div>
-      <div class="flex justify-between border-t border-slate-700 pt-1"><span>Sahibi:</span><b class="text-emerald-400">${owner ? esc(owner.name) : "Satılık"}</b></div>
+      <div class="flex justify-between text-sm"><span>Tapu Fiyatı:</span><b>${fmt(tile.price)}</b></div>
+      <div class="text-sm">Tek İdare: <b>Zar x 400</b></div>
+      <div class="text-sm">İki İdare Birden: <b>Zar x 1.000</b></div>
+      <div class="flex justify-between text-sm mt-1"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
     `;
-  } else if (tile.type === "tax") {
-    body.innerHTML = `<p>Bu kareye gelen oyuncu <b>${tile.amount.toLocaleString("tr-TR")}</b> vergi öder.</p>`;
   } else {
-    body.innerHTML = `<p>${esc(tile.desc || "Özel oyun karesi.")}</p>`;
+    body.innerHTML = `<p class="text-sm">${esc(tile.desc || "Özel etkinlik karesi.")}</p>`;
   }
   document.getElementById("tileModal").classList.remove("hidden");
 }
 
 document.getElementById("openLogBtn").onclick = () => {
   const list = document.getElementById("logModalList");
-  const logs = roomState?.logs || [];
-  list.innerHTML = logs.map((l, i) => `<div class="bg-slate-900 p-2 rounded-lg border ${i === 0 ? 'border-emerald-600 text-emerald-300' : 'border-slate-700'}">• ${esc(l)}</div>`).join("");
+  list.innerHTML = (roomState.logs || []).map(l => `<div class="border-b border-slate-700 pb-1.5 text-xs">• ${esc(l)}</div>`).join("");
   document.getElementById("logModal").classList.remove("hidden");
+};
+
+document.getElementById("toggleAllGroupsBtn").onclick = () => {
+  const anyClosed = GROUP_ORDER.some(g => expandedGroups[g] === false);
+  GROUP_ORDER.forEach(g => { expandedGroups[g] = anyClosed; });
+  renderMyDeedsSection();
 };
 
 window.closeModal = (id) => document.getElementById(id).classList.add("hidden");

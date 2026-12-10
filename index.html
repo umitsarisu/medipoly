@@ -2,7 +2,11 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
 <title>MEDİPOLY — Online & Tek Oyunculu Monopoly</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="css/style.css">
@@ -17,11 +21,13 @@
     <span id="spectatorHeaderBadge" class="hidden bg-purple-900/90 text-purple-200 font-black text-[11px] px-2 py-1 rounded border border-purple-500">👁️ İzleyici</span>
     <span id="matchTimerBadge" class="hidden bg-indigo-950 text-indigo-300 font-black text-[11px] px-2 py-1 rounded border border-indigo-700">⏳ --:--</span>
   </div>
-  <div class="flex items-center gap-1.5 text-[11px] font-bold">
-    <button id="pauseSingleBtn" class="hidden bg-amber-600 hover:bg-amber-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold" title="Oyunu Duraklat">⏸️ Duraklat</button>
-    <button id="openRecordsBtn" class="bg-amber-600/90 hover:bg-amber-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold">🏆 Rekorlar</button>
+  <div class="flex items-center gap-1 text-[11px] font-bold">
+    <button id="installAppBtn" class="hidden bg-emerald-600 hover:bg-emerald-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold">📲 Yükle</button>
+    <button id="pauseSingleBtn" class="hidden bg-amber-600 hover:bg-amber-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold" title="Oyunu Duraklat">⏸️</button>
+    <button id="openHeatmapBtn" class="hidden bg-indigo-600/90 hover:bg-indigo-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold" title="Kira Isı Haritası & İstatistik">📊</button>
+    <button id="openRecordsBtn" class="bg-amber-600/90 hover:bg-amber-500 text-white px-2 py-1 rounded-lg text-xs font-extrabold">🏆</button>
     <button id="soundToggleBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1 rounded-lg text-xs" title="Oyun Sesleri">🔊</button>
-    <div id="connStatusWrap" class="flex items-center gap-1">
+    <div id="connStatusWrap" class="flex items-center gap-1 ml-0.5">
       <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
       <span id="connText" class="text-slate-300 hidden sm:inline">Bağlanıyor...</span>
     </div>
@@ -234,8 +240,8 @@
         </div>
 
         <div class="flex items-center gap-3 my-0.5">
-          <div id="die1" class="dice-box">🎲</div>
-          <div id="die2" class="dice-box">🎲</div>
+          <div id="die1" class="dice-box"></div>
+          <div id="die2" class="dice-box"></div>
         </div>
 
         <div id="centerLog" class="center-log"><div>Oyun başladı! Zar at bekleniyor...</div></div>
@@ -314,6 +320,16 @@
       <button id="resumeFromPauseModalBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3 rounded-xl text-sm shadow-lg">▶️ Kaldığın Yerden Devam Et</button>
       <button id="saveAndExitSingleBtn" class="w-full bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold py-2.5 rounded-xl text-xs">Ana Menüye Dön (Kayıtlı Kalır)</button>
     </div>
+  </div>
+</div>
+
+<div id="heatmapModal" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4">
+  <div class="bg-slate-800 border border-indigo-400 rounded-2xl max-w-md w-full max-h-[82vh] flex flex-col shadow-2xl">
+    <div class="p-3 border-b border-slate-700 flex justify-between items-center">
+      <span class="font-black text-sm text-indigo-300">📊 Kira Isı Haritası & Maç İstatistikleri</span>
+      <button onclick="closeModal('heatmapModal')" class="text-slate-300 font-bold text-sm px-2">✕</button>
+    </div>
+    <div id="heatmapBody" class="p-3 overflow-y-auto space-y-3 text-xs text-slate-200"></div>
   </div>
 </div>
 

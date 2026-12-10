@@ -5,8 +5,8 @@ export const BOT_PROFILES = {
     buildBuffer: 65000,
     maxHousesGoal: 2,
     auctionMaxMult: 0.75,
-    tradeKeepMult: 1.1,
-    tradeOfferChance: 0.08
+    tradeKeepMult: 1.05,
+    tradeOfferChance: 0.12
   },
   normal: {
     label: "Normal",
@@ -14,8 +14,8 @@ export const BOT_PROFILES = {
     buildBuffer: 35000,
     maxHousesGoal: 5,
     auctionMaxMult: 1.15,
-    tradeKeepMult: 2.0,
-    tradeOfferChance: 0.22
+    tradeKeepMult: 1.35,
+    tradeOfferChance: 0.30
   },
   hard: {
     label: "Zor",
@@ -23,8 +23,8 @@ export const BOT_PROFILES = {
     buildBuffer: 18000,
     maxHousesGoal: 5,
     auctionMaxMult: 1.35,
-    tradeKeepMult: 2.6,
-    tradeOfferChance: 0.40
+    tradeKeepMult: 1.65,
+    tradeOfferChance: 0.48
   }
 };
 
@@ -116,7 +116,7 @@ export const CHANCE_CARDS = [
   { text: "Başlangıç noktasına ilerle ve 20.000 maaş al!", action: "move", target: 0 },
   { text: "Yeniköy'e ilerle. Başlangıçtan geçersen 20.000 al.", action: "move", target: 37 },
   { text: "Beyoğlu'na ilerle. Başlangıçtan geçersen 20.000 al.", action: "move", target: 11 },
-  { text: "En yakın İdare'ye (Elektrik/Sular) ilerle. Sahibi varsa zar atıp 10 katını öde!", action: "nearest_utility" },
+  { text: "En yakın İdare'ye (Elektrik/Sular) ilerle. Sahibi varsa zar atıp 1000 katını öde!", action: "nearest_utility" },
   { text: "En yakın İskele/Gar'a ilerle. Sahibi varsa kirasının 2 katını öde!", action: "nearest_station" },
   { text: "En yakın İskele/Gar'a ilerle. Sahibi varsa kirasının 2 katını öde!", action: "nearest_station" },
   { text: "Banka sana 5.000 temettü ödedi.", action: "money", amount: 5000 },
