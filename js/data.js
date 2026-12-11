@@ -29,12 +29,12 @@ export const BOT_PROFILES = {
 };
 
 export const PAWNS = [
-  { icon: "🚗", color: "#ef4444" },
-  { icon: "🚢", color: "#3b82f6" },
-  { icon: "🎩", color: "#10b981" },
-  { icon: "🐕", color: "#f59e0b" },
-  { icon: "✈️", color: "#a855f7" },
-  { icon: "🎸", color: "#ec4899" }
+  { icon: "🎩", name: "Şapka", color: "#e11d48" },   // Parlak Kırmızı
+  { icon: "🚗", name: "Araba", color: "#2563eb" },   // Canlı Mavi
+  { icon: "🚢", name: "Vapur", color: "#16a34a" },   // Zümrüt Yeşili
+  { icon: "🐕", name: "Köpek", color: "#eab308" },   // Altın Sarısı
+  { icon: "✈️", name: "Uçak", color: "#9333ea" },   // Mor
+  { icon: "🎸", name: "Gitar", color: "#ea580c" }    // Turuncu
 ];
 
 export const GROUP_COLORS = {
