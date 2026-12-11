@@ -258,6 +258,11 @@ function getEffectiveAuctionDurationMs(players, currentBid, hasBid, leaderId) {
   return canAnyOpponentBid ? baseMs : 3000;
 }
 
+function getRandomBotAuctionDelayMs() {
+  // Her tur için 1.5 sn ile 2.2 sn arası doğal bekleme süresi
+  return 1500 + Math.floor(Math.random() * 750);
+}
+
 // Canlı Açık Artırma
 export async function startAuction(tile) {
   playSfx("alert");
@@ -275,6 +280,7 @@ export async function startAuction(tile) {
     leaderName: "Henüz teklif yok",
     roundNum: 1,
     durationMs,
+    botDelayMs: getRandomBotAuctionDelayMs(),
     endsAt: nowMs() + durationMs
   };
   await patchRoomState({
@@ -337,7 +343,17 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
         const nb = curr.hasBid ? curr.currentBid + 1000 : curr.currentBid;
         const nextDur = getEffectiveAuctionDurationMs(players, nb, true, myId);
         await patchRoomState({
-          auction: { ...curr, currentBid: nb, hasBid: true, leaderId: myId, leaderName: me.name, roundNum: (curr.roundNum || 1) + 1, durationMs: nextDur, endsAt: nowMs() + nextDur }
+          auction: {
+            ...curr,
+            currentBid: nb,
+            hasBid: true,
+            leaderId: myId,
+            leaderName: me.name,
+            roundNum: (curr.roundNum || 1) + 1,
+            durationMs: nextDur,
+            botDelayMs: getRandomBotAuctionDelayMs(),
+            endsAt: nowMs() + nextDur
+          }
         });
       } else {
         await runTransaction(ref(db, `rooms/${store.currentRoom}/auction`), (current) => {
@@ -353,6 +369,7 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
             leaderName: me.name,
             roundNum: (current.roundNum || 1) + 1,
             durationMs: nextDur,
+            botDelayMs: getRandomBotAuctionDelayMs(),
             endsAt: nowMs() + nextDur
           };
         });
@@ -377,7 +394,8 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
     const rem = Math.ceil(remMs / 1000);
     document.getElementById("auctionTimerText").textContent = `${rem} sn`;
 
-    if (!store.isSpectator && rs.hostId === getMyId() && elapsedMs >= 600 && elapsedMs <= 1850) {
+    const requiredBotWaitMs = currAuc.botDelayMs || 1700;
+    if (!store.isSpectator && rs.hostId === getMyId() && elapsedMs >= requiredBotWaitMs && elapsedMs <= requiredBotWaitMs + 950) {
       const roundKey = `${currAuc.tileId}_${currAuc.roundNum || 1}_${currAuc.currentBid}`;
       if (store.lastBotAuctionRoundKey !== roundKey) {
         store.lastBotAuctionRoundKey = roundKey;
@@ -391,6 +409,7 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
           if (bidder) {
             playSfx("coin");
             const nextDur = getEffectiveAuctionDurationMs(players, bidAmt, true, bidder.id);
+            const nextBotDelay = getRandomBotAuctionDelayMs();
             if (store.gameMode === "single") {
               await patchRoomState({
                 auction: {
@@ -401,6 +420,7 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
                   leaderName: bidder.name,
                   roundNum: (currAuc.roundNum || 1) + 1,
                   durationMs: nextDur,
+                  botDelayMs: nextBotDelay,
                   endsAt: nowMs() + nextDur
                 }
               });
@@ -417,6 +437,7 @@ export function handleAuctionOverlay(players, advanceTurnFn) {
                   leaderName: bidder.name,
                   roundNum: (current.roundNum || 1) + 1,
                   durationMs: nextDur,
+                  botDelayMs: nextBotDelay,
                   endsAt: nowMs() + nextDur
                 };
               });

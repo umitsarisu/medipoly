@@ -42,7 +42,7 @@ function getPreferredPlayerName(fallback = "Oyuncu 1") {
 
 // PWA Service Worker & Kurulum Desteği
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  navigator.serviceWorker.register("./sw.js").catch(() => { });
 }
 let deferredInstallPrompt = null;
 window.addEventListener("beforeinstallprompt", (e) => {
@@ -106,12 +106,12 @@ onValue(ref(db, ".info/connected"), async (snap) => {
     if (store.gameMode === "multi" && store.currentRoom && store.roomState) {
       if (store.roomState.players?.[myId]) {
         const r = ref(db, `rooms/${store.currentRoom}/players/${myId}/online`);
-        await onDisconnect(r).set(false).catch(() => {});
-        await set(r, true).catch(() => {});
+        await onDisconnect(r).set(false).catch(() => { });
+        await set(r, true).catch(() => { });
       } else if (store.roomState.spectators?.[myId]) {
         const sr = ref(db, `rooms/${store.currentRoom}/spectators/${myId}/online`);
-        await onDisconnect(sr).set(false).catch(() => {});
-        await set(sr, true).catch(() => {});
+        await onDisconnect(sr).set(false).catch(() => { });
+        await set(sr, true).catch(() => { });
       }
     }
   } else {
@@ -241,29 +241,20 @@ window.addEventListener("popstate", () => {
 });
 
 window.returnToLobby = async (keepSingleSave = false) => {
+  const prevMode = store.gameMode;
+  const prevRoom = store.currentRoom;
+  const prevIsSpec = store.isSpectator;
+  const prevStatus = store.roomState?.status;
+  const prevPhase = store.roomState?.phase;
+  const prevHostId = store.roomState?.hostId;
+  const prevPlayers = store.roomState?.players ? { ...store.roomState.players } : {};
+  const prevLogs = store.roomState?.logs ? [...store.roomState.logs] : [];
   const myId = getMyId();
-  if (store.gameMode === "multi" && store.currentRoom) {
-    if (store.isSpectator) {
-      const sr = ref(db, `rooms/${store.currentRoom}/spectators/${myId}`);
-      try { onDisconnect(ref(db, `rooms/${store.currentRoom}/spectators/${myId}/online`)).cancel(); } catch (_) {}
-      await set(sr, null).catch(() => {});
-      await syncLobbyIndex();
-    } else {
-      const r = ref(db, `rooms/${store.currentRoom}/players/${myId}/online`);
-      try { onDisconnect(r).cancel(); } catch (_) {}
-      if (store.roomState?.status === "waiting") {
-        await set(ref(db, `rooms/${store.currentRoom}/players/${myId}`), null).catch(() => {});
-        await syncLobbyIndex();
-      } else {
-        await set(r, false).catch(() => {});
-      }
-    }
-  } else if (store.gameMode === "single" && !keepSingleSave) {
-    localStorage.removeItem(SINGLE_SAVE_KEY);
-  }
 
-  if (store.roomListener) off(store.roomListener);
-  if (store.chatListener) off(store.chatListener);
+  // 1. Önce dinleyicileri, zamanlayıcıları ve arayüzü anında sıfırla (Ağ beklemesine takılmasın)
+  if (store.roomListener) { try { off(store.roomListener); } catch (_) { } }
+  if (store.chatListener) { try { off(store.chatListener); } catch (_) { } }
+
   store.gameMode = null;
   store.isSpectator = false;
   store.currentRoom = null;
@@ -275,7 +266,10 @@ window.returnToLobby = async (keepSingleSave = false) => {
   store.cardPauseLock = false;
   store.botScheduledForKey = null;
   store.botTradeCooldowns = {};
-  document.getElementById("tokensLayer").innerHTML = "";
+
+  const tokensLayer = document.getElementById("tokensLayer");
+  if (tokensLayer) tokensLayer.innerHTML = "";
+
   clearTimeout(store.botTimer);
   clearInterval(store.turnTimerInterval);
   clearInterval(store.matchTimerInterval);
@@ -283,18 +277,58 @@ window.returnToLobby = async (keepSingleSave = false) => {
   clearInterval(store.extraTimePromptInterval);
 
   document.getElementById("extraTimePromptModal")?.remove();
-  document.getElementById("headerRoomBadge").classList.add("hidden");
-  document.getElementById("spectatorHeaderBadge").classList.add("hidden");
-  document.getElementById("matchTimerBadge").classList.add("hidden");
-  document.getElementById("pauseSingleBtn").classList.add("hidden");
-  document.getElementById("openHeatmapBtn").classList.add("hidden");
-  document.getElementById("waitingScreen").classList.add("hidden");
-  document.getElementById("gameScreen").classList.add("hidden");
-  document.getElementById("gameOverModal").classList.add("hidden");
-  document.getElementById("pauseModal").classList.add("hidden");
-  document.getElementById("lobbyScreen").classList.remove("hidden");
+  document.getElementById("headerRoomBadge")?.classList.add("hidden");
+  document.getElementById("spectatorHeaderBadge")?.classList.add("hidden");
+  document.getElementById("matchTimerBadge")?.classList.add("hidden");
+  document.getElementById("pauseSingleBtn")?.classList.add("hidden");
+  document.getElementById("openHeatmapBtn")?.classList.add("hidden");
+  document.getElementById("waitingScreen")?.classList.add("hidden");
+  document.getElementById("gameScreen")?.classList.add("hidden");
+  document.getElementById("gameOverModal")?.classList.add("hidden");
+  document.getElementById("pauseModal")?.classList.add("hidden");
+  document.getElementById("lobbyScreen")?.classList.remove("hidden");
+
+  if (prevMode === "single" && !keepSingleSave) {
+    localStorage.removeItem(SINGLE_SAVE_KEY);
+  }
   checkSavedSingleGameBanner();
   window.history.replaceState({ screen: "lobby" }, "", window.location.pathname);
+
+  // 2. Arka planda Firebase oda/lobi temizliğini güvenli şekilde yap
+  if (prevMode === "multi" && prevRoom && myId) {
+    try {
+      if (prevIsSpec) {
+        try { onDisconnect(ref(db, `rooms/${prevRoom}/spectators/${myId}/online`)).cancel(); } catch (_) { }
+        await set(ref(db, `rooms/${prevRoom}/spectators/${myId}`), null);
+      } else {
+        const myName = prevPlayers[myId]?.name || "Oyuncu";
+        try { onDisconnect(ref(db, `rooms/${prevRoom}/players/${myId}/online`)).cancel(); } catch (_) { }
+
+        if (prevStatus === "waiting") {
+          const remainingHumans = Object.values(prevPlayers).filter(p => p.id !== myId && !p.isBot && p.online !== false);
+          if (remainingHumans.length === 0) {
+            await set(ref(db, `rooms/${prevRoom}`), null);
+            await set(ref(db, `lobby/${prevRoom}`), null);
+          } else {
+            const updates = {
+              [`players/${myId}`]: null,
+              logs: pushLogs(prevLogs, `🚪 ${myName} odadan ayrıldı.`)
+            };
+            if (prevHostId === myId) {
+              updates["hostId"] = remainingHumans[0].id;
+            }
+            await update(ref(db, `rooms/${prevRoom}`), updates);
+            await update(ref(db, `lobby/${prevRoom}`), {
+              count: Object.keys(prevPlayers).length - 1,
+              updatedAt: Date.now()
+            }).catch(() => { });
+          }
+        } else if (prevPhase !== "ended") {
+          await set(ref(db, `rooms/${prevRoom}/players/${myId}/online`), false);
+        }
+      }
+    } catch (_) { }
+  }
 };
 
 // Davet Kodu & Lobi Listesi
@@ -424,8 +458,8 @@ renderDieFace(document.getElementById("die2"), 1);
 checkSavedSingleGameBanner();
 
 function buildInitialGameObject(hostName, isSingle, uid) {
-  const botPawn = [0,1,2,3,4,5].find(i => i !== store.selectedPawn) ?? 1;
-  const botColor = [0,1,2,3,4,5].find(i => i !== store.selectedColorIdx) ?? 1;
+  const botPawn = [0, 1, 2, 3, 4, 5].find(i => i !== store.selectedPawn) ?? 1;
+  const botColor = [0, 1, 2, 3, 4, 5].find(i => i !== store.selectedColorIdx) ?? 1;
   const players = {
     [uid]: {
       id: uid,
@@ -584,11 +618,11 @@ document.getElementById("joinRoomBtn").onclick = guarded(async () => {
         const usedColors = pList.map(p => p.colorIdx !== undefined ? p.colorIdx : p.pawn);
         let chosenPawn = store.selectedPawn;
         if (usedPawns.includes(chosenPawn)) {
-          chosenPawn = [0,1,2,3,4,5].find(i => !usedPawns.includes(i)) ?? 0;
+          chosenPawn = [0, 1, 2, 3, 4, 5].find(i => !usedPawns.includes(i)) ?? 0;
         }
         let chosenColor = store.selectedColorIdx;
         if (usedColors.includes(chosenColor)) {
-          chosenColor = [0,1,2,3,4,5].find(i => !usedColors.includes(i)) ?? 0;
+          chosenColor = [0, 1, 2, 3, 4, 5].find(i => !usedColors.includes(i)) ?? 0;
         }
         const maxOrder = pList.reduce((m, p) => Math.max(m, p.order ?? 0), -1);
         const newPlayerObj = {
@@ -634,12 +668,12 @@ function connectToRoom(code, asSpectator) {
 
   if (asSpectator) {
     const specOnlineRef = ref(db, `rooms/${code}/spectators/${myId}/online`);
-    set(specOnlineRef, true).catch(() => {});
-    onDisconnect(specOnlineRef).set(false).catch(() => {});
+    set(specOnlineRef, true).catch(() => { });
+    onDisconnect(specOnlineRef).set(false).catch(() => { });
   } else {
     const myOnlineRef = ref(db, `rooms/${code}/players/${myId}/online`);
-    set(myOnlineRef, true).catch(() => {});
-    onDisconnect(myOnlineRef).set(false).catch(() => {});
+    set(myOnlineRef, true).catch(() => { });
+    onDisconnect(myOnlineRef).set(false).catch(() => { });
   }
 
   if (store.roomListener) off(store.roomListener);
@@ -707,7 +741,7 @@ document.getElementById("shareInviteBtn").onclick = async () => {
   const inviteUrl = `${baseUrl}?oda=${store.currentRoom}`;
   const shareText = `Medipoly oyunuma katıl! Oda Kodu: ${store.currentRoom}\n${inviteUrl}`;
   if (navigator.share) {
-    try { await navigator.share({ title: "Medipoly Daveti", text: shareText, url: inviteUrl }); } catch (_) {}
+    try { await navigator.share({ title: "Medipoly Daveti", text: shareText, url: inviteUrl }); } catch (_) { }
   } else {
     await navigator.clipboard.writeText(shareText);
     alert("Davet linki ve oda kodu panoya kopyalandı:\n" + inviteUrl);
@@ -721,8 +755,8 @@ document.getElementById("addBotBtn").onclick = async () => {
   if (list.length >= 6) return alert("Maksimum 6 oyuncu olabilir.");
   const usedPawns = list.map(p => p.pawn);
   const usedColors = list.map(p => p.colorIdx !== undefined ? p.colorIdx : p.pawn);
-  const freePawn = [0,1,2,3,4,5].find(i => !usedPawns.includes(i));
-  const freeColor = [0,1,2,3,4,5].find(i => !usedColors.includes(i));
+  const freePawn = [0, 1, 2, 3, 4, 5].find(i => !usedPawns.includes(i));
+  const freeColor = [0, 1, 2, 3, 4, 5].find(i => !usedColors.includes(i));
   if (freePawn === undefined || freeColor === undefined) return;
 
   const existingNums = list.filter(p => p.isBot).map(p => parseInt(p.name.replace(/\D/g, "")) || 0);
@@ -756,6 +790,19 @@ document.getElementById("addBotBtn").onclick = async () => {
 };
 
 document.getElementById("leaveRoomBtn").onclick = () => window.returnToLobby();
+const leaveBtn = document.getElementById("leaveRoomBtn");
+if (leaveBtn) leaveBtn.onclick = () => window.returnToLobby();
+
+["gameOverLobbyBtn", "gameOverReturnBtn", "backToLobbyBtn", "exitToLobbyBtn"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.onclick = () => window.returnToLobby();
+});
+
+document.querySelectorAll("#gameOverModal button").forEach(btn => {
+  if (/ana menü|lobi|çıkış|ayrıl/i.test(btn.textContent || "")) {
+    btn.onclick = () => window.returnToLobby();
+  }
+});
 
 document.getElementById("startGameBtn").onclick = guarded(async () => {
   const rs = store.roomState;
@@ -910,11 +957,10 @@ export function renderState() {
       const isMyPawn = myPlayer?.pawn === idx;
       const pBtn = document.createElement("button");
       pBtn.disabled = !!pawnTakenBy || store.isSpectator;
-      pBtn.className = `p-2 rounded-xl border-2 flex items-center justify-center transition ${
-        isMyPawn ? "border-emerald-400 bg-slate-800 scale-105" :
+      pBtn.className = `p-2 rounded-xl border-2 flex items-center justify-center transition ${isMyPawn ? "border-emerald-400 bg-slate-800 scale-105" :
         (pawnTakenBy || store.isSpectator) ? "border-slate-800 bg-slate-950 opacity-30 cursor-not-allowed" :
-        "border-slate-700 bg-slate-900 hover:border-slate-500"
-      }`;
+          "border-slate-700 bg-slate-900 hover:border-slate-500"
+        }`;
       pBtn.innerHTML = `<span class="text-2xl">${p.icon}</span>`;
       if (!pawnTakenBy && !isMyPawn && myPlayer && !store.isSpectator) {
         pBtn.onclick = () => patchRoomState({ [`players/${myId}/pawn`]: idx });
@@ -926,11 +972,10 @@ export function renderState() {
       const cBtn = document.createElement("button");
       cBtn.disabled = !!colorTakenBy || store.isSpectator;
       cBtn.style.background = p.color;
-      cBtn.className = `h-9 rounded-xl border-2 flex items-center justify-center transition ${
-        isMyColor ? "border-white scale-105 ring-2 ring-emerald-400" :
+      cBtn.className = `h-9 rounded-xl border-2 flex items-center justify-center transition ${isMyColor ? "border-white scale-105 ring-2 ring-emerald-400" :
         (colorTakenBy || store.isSpectator) ? "border-slate-800 opacity-25 cursor-not-allowed" :
-        "border-slate-700 hover:border-white/70"
-      }`;
+          "border-slate-700 hover:border-white/70"
+        }`;
       cBtn.innerHTML = isMyColor ? `<span class="text-white font-black text-sm drop-shadow">✓</span>` : "";
       if (!colorTakenBy && !isMyColor && myPlayer && !store.isSpectator) {
         cBtn.onclick = () => patchRoomState({ [`players/${myId}/colorIdx`]: idx });
@@ -1168,8 +1213,8 @@ function handleExtraTimePromptOverlay() {
       <h3 class="text-lg font-black text-amber-300">Süre Doldu — Ek Süre Talebi</h3>
       <p class="text-sm text-slate-200">
         ${isTargetPlayer
-          ? `Ödeme yapmak için ek süre talep ediyor musun? <br><span class="text-xs text-slate-400">(Kalan Ek Süre Hakkın: <b>${remLeft}/2</b>)</span>`
-          : `<b>${esc(targetPlayer?.name || "Oyuncu")}</b> için ek süre kararı bekleniyor...`}
+      ? `Ödeme yapmak için ek süre talep ediyor musun? <br><span class="text-xs text-slate-400">(Kalan Ek Süre Hakkın: <b>${remLeft}/2</b>)</span>`
+      : `<b>${esc(targetPlayer?.name || "Oyuncu")}</b> için ek süre kararı bekleniyor...`}
       </p>
       <div class="text-xs font-black text-rose-300 bg-rose-950/70 border border-rose-700 py-1.5 px-3 rounded-lg" id="extraTimeCountdownTxt">
         Yanıt süresi: 60 sn (Yanıt verilmezse iflas eder)
@@ -1391,6 +1436,27 @@ function createBtn(text, colorClass, onClick) {
   return b;
 }
 
+// Donanımsal Kriptografik Rastgelelik ile Tam Bağımsız Zar Atışı (Modulo Sapmasız)
+function rollSingleCryptoDie() {
+  if (window.crypto && window.crypto.getRandomValues) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / 6) * 6;
+    let val = 0;
+    do {
+      window.crypto.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= limit);
+    return (val % 6) + 1;
+  }
+  return Math.floor(Math.random() * 6) + 1;
+}
+
+function rollFairDicePair() {
+  const d1 = rollSingleCryptoDie();
+  const d2 = rollSingleCryptoDie();
+  return [d1, d2];
+}
+
 // Zar Atma ve Hareket
 async function handleRollDice(player) {
   const roomState = store.roomState;
@@ -1405,8 +1471,7 @@ async function handleRollDice(player) {
   d1El.classList.remove("dice-rolling");
   d2El.classList.remove("dice-rolling");
 
-  const d1 = Math.floor(Math.random() * 6) + 1;
-  const d2 = Math.floor(Math.random() * 6) + 1;
+  const [d1, d2] = rollFairDicePair();
   const isDouble = d1 === d2;
   const sum = d1 + d2;
   let doublesCount = isDouble ? (roomState.doublesCount || 0) + 1 : 0;
@@ -2181,7 +2246,7 @@ async function handleGameOverScreen(players) {
           maxNetWorth: Math.max(curr.maxNetWorth || 0, winStat?.netWorth || 0)
         };
       });
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
