@@ -42,9 +42,9 @@ export function openTradeModal(preset = null) {
         <div id="tradeTargetBadge" class="w-10 h-10 rounded-xl bg-slate-900 border-2 border-slate-700 flex items-center justify-center text-xl shrink-0"></div>
         <select id="tradeTargetSelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white font-bold text-sm">
           ${players.map(p => {
-            const vis = getPlayerVisual(p);
-            return `<option value="${p.id}" style="color:${vis.color || '#ffffff'}; background-color:#0f172a;" ${p.id === initTargetId ? "selected" : ""}>${vis.icon} ${esc(p.name)} (Nakit: ${fmt(p.money)})</option>`;
-          }).join("")}
+    const vis = getPlayerVisual(p);
+    return `<option value="${p.id}" style="color:${vis.color || '#ffffff'}; background-color:#0f172a;" ${p.id === initTargetId ? "selected" : ""}>${vis.icon} ${esc(p.name)} (Nakit: ${fmt(p.money)})</option>`;
+  }).join("")}
         </select>
       </div>
     </div>
@@ -346,5 +346,14 @@ export function syncTradeAndCardLayout() {
     setPos(tradeModal, "center");
     setPos(incomingTradeModal, "center");
     setPos(cardModal, "center");
+
+    // Tek başına açıkken tıklamaları tekrar aktif et
+    if (cardModal) {
+      cardModal.classList.remove("pointer-events-none", "bg-transparent");
+      cardModal.classList.add("bg-black/80");
+      if (cardModal.firstElementChild) {
+        cardModal.firstElementChild.classList.add("pointer-events-auto");
+      }
+    }
   }
 }
