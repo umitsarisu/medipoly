@@ -11,12 +11,27 @@ import {
   getRemainingBankStock, ownsFullGroup, calculateRent,
   hasLiquidatableAssets, renderMyDeedsSection
 } from "./deeds.js";
-import { openTradeModal, handleIncomingTrade } from "./trade.js";
+import { openTradeModal, handleIncomingTrade, syncTradeAndCardLayout } from "./trade.js";
 import {
   buildBoard, renderBoardOwnership, animateTokens, startAuction,
   handleAuctionOverlay, showPlayerPropertiesModal, openHeatmapModal
 } from "./board.js";
 import { scheduleBotTurnIfNeeded } from "./bot.js";
+
+// Piyonları değiştirmeden bir miktar büyüt
+if (!document.getElementById("pawnScaleFixStyle")) {
+  const st = document.createElement("style");
+  st.id = "pawnScaleFixStyle";
+  st.textContent = `
+    #tokensLayer .token,
+    #tokensLayer > div {
+      font-size: 1.35em !important;
+      scale: 1.22;
+      z-index: 25;
+    }
+  `;
+  document.head.appendChild(st);
+}
 
 // Kalıcı Oyuncu İsmi Yükleme & Kaydetme
 const playerNameInputEl = document.getElementById("playerNameInput");
@@ -819,7 +834,9 @@ document.getElementById("startGameBtn").onclick = guarded(async () => {
   await patchRoomState({
     status: "playing",
     turnIndex: 0,
-    phase: "roll",
+    phase: "opening_roll",
+    openingRolls: {},
+    openingTieIds: null,
     turnEndsAt: nowMs() + TURN_DURATION_MS,
     matchEndsAt,
     parkingPoolAmount: 0,
@@ -827,7 +844,7 @@ document.getElementById("startGameBtn").onclick = guarded(async () => {
     tileStats: {},
     chanceDeck: createShuffledDeck(CHANCE_CARDS.length),
     communityDeck: createShuffledDeck(COMMUNITY_CARDS.length),
-    logs: pushLogs(rs.logs, `Oyun başladı (Bot Zorluğu: ${diffLabel})! İlk sıra ${list[0].name} oyuncusunda.`)
+    logs: pushLogs(rs.logs, `🎲 Oyun başladı (Bot Zorluğu: ${diffLabel})! Sıralama için herkes büyük kırmızı zarı atıyor.`)
   });
 });
 
@@ -1118,6 +1135,7 @@ export function renderState() {
   renderReactionPopup();
   handleAuctionOverlay(players, advanceTurn);
   handleExtraTimePromptOverlay();
+  handleOpeningRollOverlay(players);
   if (!store.isSpectator) handleIncomingTrade();
   handleGameOverScreen(players);
   startTurnCountdown(activePlayer);
@@ -2268,6 +2286,7 @@ function handleSharedCardPopup() {
     typeEl.textContent = card.title;
     document.getElementById("cardModalText").textContent = card.text;
     document.getElementById("cardModal").classList.remove("hidden");
+    syncTradeAndCardLayout();
   }
 }
 
@@ -2289,6 +2308,12 @@ function handleTransferToast() {
 
 window.dismissCardModal = () => {
   document.getElementById("cardModal").classList.add("hidden");
+  syncTradeAndCardLayout();
+};
+
+window.closeModal = (id) => {
+  document.getElementById(id)?.classList.add("hidden");
+  syncTradeAndCardLayout();
 };
 
 document.getElementById("openLogBtn").onclick = () => {
@@ -2304,3 +2329,235 @@ document.getElementById("toggleAllGroupsBtn").onclick = () => {
 };
 
 window.closeModal = (id) => document.getElementById(id).classList.add("hidden");
+function handleOpeningRollOverlay(players) {
+  const rs = store.roomState;
+  const existing = document.getElementById("openingRollModal");
+
+  if (!rs || rs.status !== "playing" || (rs.phase !== "opening_roll" && rs.phase !== "opening_result") || store.isSinglePaused) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  let modal = existing;
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "openingRollModal";
+    modal.className = "fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4";
+    document.body.appendChild(modal);
+  }
+
+  // ---- SONUÇ (SIRALI LİSTE) EKRANI ----
+  if (rs.phase === "opening_result") {
+    const ordered = [...players].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const finalScores = rs.openingFinalScores || {};
+    const listHTML = ordered.map((p, i) => {
+      const vis = getPlayerVisual(p);
+      const raw = finalScores[p.id];
+      const score = typeof raw === "object" && raw !== null ? raw.total : raw;
+      return `
+        <div class="flex items-center justify-between bg-slate-900 border ${i === 0 ? "border-amber-400" : "border-slate-700"} rounded-xl px-3 py-2">
+          <div class="flex items-center gap-2">
+            <span class="w-6 text-center font-black text-amber-400">${i + 1}.</span>
+            <span class="text-lg">${vis.icon}</span>
+            <span class="font-bold text-sm" style="color:${vis.color || "#fff"}">${esc(p.name)}</span>
+          </div>
+          <div class="text-sm font-black text-emerald-400">
+            ${typeof score === "number" ? `Toplam: ${score}` : "-"}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    modal.innerHTML = `
+      <div class="bg-slate-800 border-2 border-amber-400 rounded-2xl max-w-sm w-full p-5 text-center space-y-4 shadow-2xl">
+        <div>
+          <h3 class="text-lg font-black text-amber-400">🏁 Sıralama Belirlendi!</h3>
+          <p class="text-xs text-slate-300 mt-1">Oyuncular attıkları 2 zar toplamına göre sıralandı.</p>
+        </div>
+        <div class="space-y-1.5 text-left max-h-60 overflow-y-auto">
+          ${listHTML}
+        </div>
+        ${!store.isSpectator && rs.hostId === getMyId()
+        ? `<button id="startAfterOrderBtn" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black py-3 rounded-xl text-base shadow-lg">▶️ Oyuna Başla</button>`
+        : `<div class="text-xs font-bold text-slate-300 py-1">Oyun birazdan başlıyor...</div>`}
+      </div>
+    `;
+
+    const startBtn = document.getElementById("startAfterOrderBtn");
+    if (startBtn) {
+      startBtn.onclick = guarded(async () => {
+        playSfx("coin");
+        await patchRoomState({
+          phase: "roll",
+          turnIndex: 0,
+          openingRolls: null,
+          openingTieIds: null,
+          openingFinalScores: null,
+          turnEndsAt: nowMs() + TURN_DURATION_MS
+        });
+      });
+    }
+    return;
+  }
+
+  // ---- ZAR ATMA EKRANI (2 BÜYÜK KIRMIZI ZAR) ----
+  const myId = getMyId();
+  const rolls = rs.openingRolls || {};
+  const contenders = Array.isArray(rs.openingTieIds) && rs.openingTieIds.length > 0
+    ? players.filter(p => rs.openingTieIds.includes(p.id))
+    : players;
+
+  const parseRoll = (r) => {
+    if (!r) return null;
+    if (typeof r === "number") return { d1: r, d2: 0, total: r };
+    if (typeof r === "object" && typeof r.total === "number") return r;
+    return null;
+  };
+
+  const myContender = contenders.find(p => p.id === myId);
+  const myRollObj = parseRoll(rolls[myId]);
+  const canIRoll = !store.isSpectator && !!myContender && !myRollObj;
+
+  const d1Show = myRollObj?.d1 ?? 6;
+  const d2Show = myRollObj?.d2 ?? 6;
+
+  const listHTML = contenders.map(p => {
+    const vis = getPlayerVisual(p);
+    const r = parseRoll(rolls[p.id]);
+    return `
+      <div class="flex items-center justify-between bg-slate-900 border ${r ? "border-emerald-500/70" : "border-slate-700"} rounded-xl px-3 py-2">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">${vis.icon}</span>
+          <span class="font-bold text-sm" style="color:${vis.color || "#fff"}">${esc(p.name)}</span>
+        </div>
+        <div class="text-sm font-black ${r ? "text-amber-400" : "text-slate-500"}">
+          ${r ? `🎲 ${r.d1} + ${r.d2} = ${r.total}` : "Bekliyor..."}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  modal.innerHTML = `
+    <div class="bg-slate-800 border-2 border-red-500 rounded-2xl max-w-sm w-full p-5 text-center space-y-4 shadow-2xl">
+      <div>
+        <h3 class="text-lg font-black text-white">🎲 Sıralama Zarları</h3>
+        <p class="text-xs text-slate-300 mt-1">
+          ${Array.isArray(rs.openingTieIds) && rs.openingTieIds.length > 0
+      ? "Eşitlik oldu! Sadece eşit atanlar tekrar atıyor."
+      : "En yüksek 2 zar toplamını atan oyuna ilk başlar!"}
+        </p>
+      </div>
+
+      <div class="flex justify-center gap-4 py-2">
+        <div id="openingBigRedDie1" class="w-20 h-20 rounded-2xl bg-gradient-to-br from-red-500 to-red-700 border-4 border-red-300 shadow-[0_8px_25px_rgba(220,38,38,0.55)] flex items-center justify-center text-white text-4xl font-black select-none">
+          ${d1Show}
+        </div>
+        <div id="openingBigRedDie2" class="w-20 h-20 rounded-2xl bg-gradient-to-br from-red-500 to-red-700 border-4 border-red-300 shadow-[0_8px_25px_rgba(220,38,38,0.55)] flex items-center justify-center text-white text-4xl font-black select-none">
+          ${d2Show}
+        </div>
+      </div>
+
+      <div class="space-y-1.5 text-left max-h-48 overflow-y-auto">
+        ${listHTML}
+      </div>
+
+      ${canIRoll
+      ? `<button id="rollOpeningDieBtn" class="w-full bg-red-600 hover:bg-red-500 active:scale-95 text-white font-black py-3 rounded-xl text-base shadow-lg">🎲 2 Kırmızı Zarı At</button>`
+      : `<div class="text-xs font-bold text-amber-300 py-1">${myRollObj ? `Sen ${myRollObj.d1} + ${myRollObj.d2} = ${myRollObj.total} attın, diğerleri bekleniyor...` : "Diğer oyuncular zar atıyor..."}</div>`}
+    </div>
+  `;
+
+  if (canIRoll) {
+    document.getElementById("rollOpeningDieBtn").onclick = guarded(async () => {
+      playSfx("dice");
+      const d1El = document.getElementById("openingBigRedDie1");
+      const d2El = document.getElementById("openingBigRedDie2");
+      if (d1El) d1El.classList.add("animate-spin");
+      if (d2El) d2El.classList.add("animate-spin");
+      await new Promise(r => setTimeout(r, 450));
+      if (d1El) d1El.classList.remove("animate-spin");
+      if (d2El) d2El.classList.remove("animate-spin");
+      const d1 = rollSingleCryptoDie();
+      const d2 = rollSingleCryptoDie();
+      const total = d1 + d2;
+      await patchRoomState({
+        [`openingRolls/${myId}`]: { d1, d2, total },
+        logs: pushLogs(rs.logs, `🎲 ${myContender.name} açılış zarında ${d1} + ${d2} = ${total} attı.`)
+      });
+    });
+  }
+
+  // Botların tıkanmadan tek seferde ardışık zar atması (host)
+  if (!store.isSpectator && rs.hostId === myId) {
+    const missingBots = contenders.filter(p => p.isBot && !parseRoll(rolls[p.id]));
+    if (missingBots.length > 0 && !store.openingBotBusy) {
+      store.openingBotBusy = true;
+      (async () => {
+        try {
+          for (const b of missingBots) {
+            await new Promise(r => setTimeout(r, 450));
+            const curr = store.roomState;
+            if (!curr || curr.phase !== "opening_roll") break;
+            if (parseRoll(curr.openingRolls?.[b.id])) continue;
+
+            const d1 = rollSingleCryptoDie();
+            const d2 = rollSingleCryptoDie();
+            const total = d1 + d2;
+            await patchRoomState({
+              [`openingRolls/${b.id}`]: { d1, d2, total },
+              logs: pushLogs(curr.logs, `🎲 ${b.name} açılış zarında ${d1} + ${d2} = ${total} attı.`)
+            });
+          }
+        } finally {
+          store.openingBotBusy = false;
+        }
+      })();
+      return;
+    }
+
+    const allRolled = contenders.every(p => !!parseRoll(rolls[p.id]));
+    if (allRolled && !store.openingResolveBusy) {
+      store.openingResolveBusy = true;
+      setTimeout(async () => {
+        try {
+          const curr = store.roomState;
+          if (!curr || curr.phase !== "opening_roll") return;
+          const rMap = curr.openingRolls || {};
+          const getTot = (id) => parseRoll(rMap[id])?.total || 0;
+          const sorted = [...contenders].sort((a, b) => getTot(b.id) - getTot(a.id));
+          const maxVal = getTot(sorted[0].id);
+          const tiedTop = sorted.filter(p => getTot(p.id) === maxVal);
+
+          if (tiedTop.length > 1) {
+            await patchRoomState({
+              openingTieIds: tiedTop.map(p => p.id),
+              openingRolls: {},
+              logs: pushLogs(curr.logs, `⚖️ Açılış zarında ${maxVal} ile eşitlik oldu! Eşit atanlar tekrar atıyor.`)
+            });
+          } else {
+            const others = players.filter(p => !contenders.some(c => c.id === p.id))
+              .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+            const finalOrder = [...sorted, ...others];
+            const finalScores = {};
+            finalOrder.forEach(p => {
+              finalScores[p.id] = getTot(p.id) || (curr.openingFinalScores?.[p.id] ?? 0);
+            });
+
+            const updates = {
+              phase: "opening_result",
+              openingFinalScores: finalScores,
+              openingTieIds: null,
+              logs: pushLogs(curr.logs, `🏁 Sıralama belirlendi! İlk sıra ${finalOrder[0].name} (${maxVal}) oyuncusunda.`)
+            };
+            finalOrder.forEach((p, idx) => {
+              updates[`players/${p.id}/order`] = idx;
+            });
+            await patchRoomState(updates);
+          }
+        } finally {
+          store.openingResolveBusy = false;
+        }
+      }, 900);
+    }
+  }
+}

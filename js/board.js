@@ -1,9 +1,10 @@
+import { ownsFullGroup, canBuildEvenly, canSellEvenly } from "./deeds.js";
 import { db, ref, runTransaction, getMyId, nowMs } from "./firebase.js";
 import { GROUP_COLORS, TURN_DURATION_MS, TILES } from "./data.js";
 import { playSfx } from "./sound.js";
 import {
   store, esc, fmt, fmtBal, getBotProfile, getPlayerVisual,
-  pushLogs, makeTransferObj, patchRoomState, triggerRender
+  pushLogs, makeTransferObj, patchRoomState, triggerRender, guarded
 } from "./state.js";
 
 const JAIL_BARS_SVG = `
@@ -147,7 +148,7 @@ export function renderBoardOwnership(players) {
 
 function getPawnTargetPercent(tileId) {
   const { row, col } = getGridCoords(tileId);
-  const weights = [2.05,1,1,1,1,1,1,1,1,1,2.05];
+  const weights = [2.05, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2.05];
   const total = 13.1;
 
   let xStart = 0;
@@ -537,7 +538,7 @@ export function showTileDetails(tile) {
       <hr class="border-slate-700 my-1">
       <div class="flex justify-between text-sm"><span>Ev / Otel Maliyeti:</span><b>${fmt(tile.houseCost)}</b></div>
       <div class="flex justify-between text-sm"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
-      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%90):</span><b>${fmt(Math.round((tile.price * 0.9) / 1000) * 1000)}</b></div>
     `;
   } else if (tile.type === "station") {
     body.innerHTML = `
@@ -545,7 +546,7 @@ export function showTileDetails(tile) {
       <div class="text-sm">1 İskele/Gar: <b>2.500</b> • 2 Adet: <b>5.000</b></div>
       <div class="text-sm">3 Adet: <b>10.000</b> • 4 Adet: <b>20.000</b></div>
       <div class="flex justify-between text-sm mt-1"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
-      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%90):</span><b>${fmt(Math.round((tile.price * 0.9) / 1000) * 1000)}</b></div>
     `;
   } else if (tile.type === "utility") {
     body.innerHTML = `
@@ -553,11 +554,135 @@ export function showTileDetails(tile) {
       <div class="text-sm">Tek İdare: <b>Zar x 400</b></div>
       <div class="text-sm">İki İdare Birden: <b>Zar x 1.000</b></div>
       <div class="flex justify-between text-sm mt-1"><span>İpotek Değeri:</span><b>${fmt(tile.price / 2)}</b></div>
-      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%60):</span><b>${fmt(Math.round((tile.price * 0.6) / 1000) * 1000)}</b></div>
+      <div class="flex justify-between text-sm text-slate-400"><span>Bankaya Satış (%90):</span><b>${fmt(Math.round((tile.price * 0.9) / 1000) * 1000)}</b></div>
     `;
   } else {
     body.innerHTML = `<p class="text-sm">${esc(tile.desc || "Özel etkinlik karesi.")}</p>`;
   }
+
+  // Eğer bu arsa/istasyon/idare bize aitse yönetim butonlarını ekle
+  const rs = store.roomState;
+  const myId = getMyId();
+  const props = rs?.properties || {};
+  const pData = props[tile.id];
+  const me = rs?.players?.[myId];
+
+  if (
+    !store.isSpectator &&
+    rs &&
+    rs.status === "playing" &&
+    rs.phase !== "ended" &&
+    me &&
+    !me.bankrupt &&
+    pData &&
+    pData.owner === myId &&
+    ["prop", "station", "utility"].includes(tile.type)
+  ) {
+    const ctrlWrap = document.createElement("div");
+    ctrlWrap.className = "mt-3 pt-3 border-t border-slate-700 flex flex-wrap gap-2 justify-center";
+
+    const makeBtn = (label, cls, fn) => {
+      const b = document.createElement("button");
+      b.className = `${cls} hover:brightness-110 active:scale-95 text-white font-black px-3 py-2 rounded-xl text-xs transition`;
+      b.textContent = label;
+      b.onclick = guarded(async () => {
+        await fn();
+        showTileDetails(tile); // Kartı güncel haliyle yenile
+      });
+      return b;
+    };
+
+    const tileHasHouses = (pData.houses || 0) > 0;
+    const groupHasAnyHouses = TILES.filter(t => t.group === tile.group).some(t => (props[t.id]?.houses || 0) > 0);
+
+    // Ev / Otel Ekle
+    if (
+      tile.type === "prop" &&
+      !pData.mortgaged &&
+      ownsFullGroup(myId, tile.group, props, true) &&
+      canBuildEvenly(tile, props) &&
+      me.money >= tile.houseCost
+    ) {
+      const label = (pData.houses || 0) === 4 ? `+ Otel (${fmt(tile.houseCost)})` : `+ Ev (${fmt(tile.houseCost)})`;
+      ctrlWrap.appendChild(makeBtn(label, "bg-emerald-600", async () => {
+        playSfx("build");
+        const prevM = me.money;
+        const nextM = prevM - tile.houseCost;
+        const nextH = (pData.houses || 0) + 1;
+        await patchRoomState({
+          [`players/${myId}/money`]: nextM,
+          [`properties/${tile.id}/houses`]: nextH,
+          logs: pushLogs(rs.logs, `🏗️ ${me.name}, ${tile.name} üzerine ${nextH === 5 ? "Otel" : nextH + ". Ev"} dikti ${fmtBal(prevM, -tile.houseCost, nextM)}.`)
+        });
+      }));
+    }
+
+    // Yapı Sat
+    if (tile.type === "prop" && canSellEvenly(tile, props)) {
+      const sellGain = tile.houseCost / 2;
+      ctrlWrap.appendChild(makeBtn(`Yapı Sat (+${fmt(sellGain)})`, "bg-amber-600", async () => {
+        playSfx("pay");
+        const prevM = me.money;
+        const nextM = prevM + sellGain;
+        await patchRoomState({
+          [`players/${myId}/money`]: nextM,
+          [`properties/${tile.id}/houses`]: pData.houses - 1,
+          logs: pushLogs(rs.logs, `🏚️ ${me.name}, ${tile.name} yapısını sattı ${fmtBal(prevM, sellGain, nextM)}.`)
+        });
+      }));
+    }
+
+    // İpotek Et / Kaldır
+    if (!pData.mortgaged && !tileHasHouses && !groupHasAnyHouses) {
+      const mortVal = tile.price / 2;
+      ctrlWrap.appendChild(makeBtn(`İpotek Et (+${fmt(mortVal)})`, "bg-rose-700", async () => {
+        playSfx("pay");
+        const prevM = me.money;
+        const nextM = prevM + mortVal;
+        await patchRoomState({
+          [`players/${myId}/money`]: nextM,
+          [`properties/${tile.id}/mortgaged`]: true,
+          logs: pushLogs(rs.logs, `🏦 ${me.name}, ${tile.name} tapusunu ipotek etti ${fmtBal(prevM, mortVal, nextM)}.`)
+        });
+      }));
+    } else if (pData.mortgaged) {
+      const unmortCost = Math.round((tile.price / 2) * 1.1);
+      if (me.money >= unmortCost) {
+        ctrlWrap.appendChild(makeBtn(`İpotek Çöz (-${fmt(unmortCost)})`, "bg-sky-600", async () => {
+          playSfx("coin");
+          const prevM = me.money;
+          const nextM = prevM - unmortCost;
+          await patchRoomState({
+            [`players/${myId}/money`]: nextM,
+            [`properties/${tile.id}/mortgaged`]: false,
+            logs: pushLogs(rs.logs, `🔓 ${me.name}, ${tile.name} ipoteğini kaldırdı ${fmtBal(prevM, -unmortCost, nextM)}.`)
+          });
+        }));
+      }
+    }
+
+    // Bankaya Sat (%90)
+    if (!tileHasHouses && !groupHasAnyHouses) {
+      const bankSellGain = Math.round((tile.price * 0.9) / 1000) * 1000;
+      ctrlWrap.appendChild(makeBtn(`Bankaya Sat (+${fmt(bankSellGain)})`, "bg-slate-700", async () => {
+        if (!confirm(`${tile.name} tapusunu bankaya %90 değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
+        playSfx("pay");
+        const prevM = me.money;
+        const nextM = prevM + bankSellGain;
+        await patchRoomState({
+          [`players/${myId}/money`]: nextM,
+          [`properties/${tile.id}`]: null,
+          logs: pushLogs(rs.logs, `🏛️ ${me.name}, ${tile.name} tapusunu bankaya %90 değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`)
+        });
+        window.closeModal("tileModal");
+      }));
+    }
+
+    if (ctrlWrap.children.length > 0) {
+      body.appendChild(ctrlWrap);
+    }
+  }
+
   document.getElementById("tileModal").classList.remove("hidden");
 }
 
@@ -584,9 +709,9 @@ export function openHeatmapModal() {
     <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2">
       <div class="font-black text-emerald-400 text-sm uppercase">💰 En Çok Kira Kazandıran Mülkler</div>
       ${topRentTiles.length === 0 ? `<div class="text-slate-400 text-xs">Henüz kira tahsilatı gerçekleşmedi.</div>` : topRentTiles.map((t, i) => {
-        const pct = Math.max(8, Math.round((t.rentTotal / maxRent) * 100));
-        const ownerName = t.ownerId && players[t.ownerId] ? players[t.ownerId].name : "Banka";
-        return `
+    const pct = Math.max(8, Math.round((t.rentTotal / maxRent) * 100));
+    const ownerName = t.ownerId && players[t.ownerId] ? players[t.ownerId].name : "Banka";
+    return `
           <div class="space-y-1">
             <div class="flex justify-between text-xs font-bold">
               <span>${i + 1}. ${esc(t.name)} <span class="text-slate-400">(${esc(ownerName)})</span></span>
@@ -597,14 +722,14 @@ export function openHeatmapModal() {
             </div>
           </div>
         `;
-      }).join("")}
+  }).join("")}
     </div>
 
     <div class="bg-slate-900 border border-slate-700 rounded-xl p-3 space-y-2">
       <div class="font-black text-sky-400 text-sm uppercase">👣 En Çok Ziyaret Edilen Kareler (Isı Haritası)</div>
       ${topVisitedTiles.length === 0 ? `<div class="text-slate-400 text-xs">Henüz hamle yapılmadı.</div>` : topVisitedTiles.map((t, i) => {
-        const pct = Math.max(8, Math.round((t.visits / maxVisits) * 100));
-        return `
+    const pct = Math.max(8, Math.round((t.visits / maxVisits) * 100));
+    return `
           <div class="space-y-1">
             <div class="flex justify-between text-xs font-bold">
               <span>${i + 1}. ${esc(t.name)}</span>
@@ -615,7 +740,7 @@ export function openHeatmapModal() {
             </div>
           </div>
         `;
-      }).join("")}
+  }).join("")}
     </div>
   `;
   document.getElementById("heatmapModal").classList.remove("hidden");
