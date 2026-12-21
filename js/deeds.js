@@ -213,10 +213,10 @@ export function renderMyDeedsSection() {
         const statusBadge = pData.mortgaged
           ? `<span class="text-xs font-black bg-red-600 text-white px-2 py-0.5 rounded">İPOTEKLİ</span>`
           : (pData.houses === 5
-              ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-2 py-0.5 rounded">1🏨 Otel</span>`
-              : (pData.houses > 0
-                  ? `<span class="text-xs font-black bg-emerald-600 text-white px-2 py-0.5 rounded">${pData.houses}🏠 Ev</span>`
-                  : `<span class="text-xs font-extrabold bg-slate-200 text-slate-700 px-2 py-0.5 rounded">Arsa</span>`));
+            ? `<span class="text-xs font-black bg-amber-500 text-slate-950 px-2 py-0.5 rounded">1🏨 Otel</span>`
+            : (pData.houses > 0
+              ? `<span class="text-xs font-black bg-emerald-600 text-white px-2 py-0.5 rounded">${pData.houses}🏠 Ev</span>`
+              : `<span class="text-xs font-extrabold bg-slate-200 text-slate-700 px-2 py-0.5 rounded">Arsa</span>`));
 
         const currentRent = pData.mortgaged ? 0 : calculateRent(tile, pData, props, 7);
         const rentDetailsHTML = tile.type === "prop"
@@ -312,16 +312,25 @@ export function renderMyDeedsSection() {
         }
 
         if (!tileHasHouses && !groupHasAnyHouses) {
-          const bankSellGain = Math.round((tile.price * 0.6) / 1000) * 1000;
-          actionRow.appendChild(smallCardBtn(`Bankaya Sat (+${fmt(bankSellGain)})`, "bg-slate-700", async () => {
-            if (!confirm(`${tile.name} tapusunu bankaya %60 değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
+          const isMort = !!props[tile.id]?.mortgaged;
+          const sellRatio = isMort ? 0.4 : 0.9;
+          const bankSellGain = Math.round((tile.price * sellRatio) / 1000) * 1000;
+          const btnLabel = isMort
+            ? `Bankaya Sat (+${fmt(bankSellGain)} | %40)`
+            : `Bankaya Sat (+${fmt(bankSellGain)})`;
+
+          actionRow.appendChild(smallCardBtn(btnLabel, "bg-slate-700", async () => {
+            if (!confirm(`${tile.name} tapusunu bankaya ${isMort ? "ipotekli (kalan %40)" : "%90"} değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
             playSfx("pay");
             const prevM = me.money;
             const nextM = prevM + bankSellGain;
             await patchRoomState({
               [`players/${myId}/money`]: nextM,
               [`properties/${tile.id}`]: null,
-              logs: pushLogs(roomState.logs, `🏛️ ${me.name}, ${tile.name} tapusunu bankaya %60 değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`)
+              logs: pushLogs(
+                roomState.logs,
+                `🏛️ ${me.name}, ${tile.name} tapusunu bankaya ${isMort ? "ipotekli (kalan %40)" : "%90"} değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`
+              )
             });
           }));
         }

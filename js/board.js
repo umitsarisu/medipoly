@@ -661,18 +661,20 @@ export function showTileDetails(tile) {
       }
     }
 
-    // Bankaya Sat (%90)
+    // Bankaya Sat (ipoteksiz: %90, ipotekli: kalan %40 -> toplam %90)
     if (!tileHasHouses && !groupHasAnyHouses) {
-      const bankSellGain = Math.round((tile.price * 0.9) / 1000) * 1000;
-      ctrlWrap.appendChild(makeBtn(`Bankaya Sat (+${fmt(bankSellGain)})`, "bg-slate-700", async () => {
-        if (!confirm(`${tile.name} tapusunu bankaya %90 değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
+      const sellRatio = pData.mortgaged ? 0.4 : 0.9;
+      const bankSellGain = Math.round((tile.price * sellRatio) / 1000) * 1000;
+      const labelTxt = pData.mortgaged ? `Bankaya Sat (+${fmt(bankSellGain)} | %40)` : `Bankaya Sat (+${fmt(bankSellGain)})`;
+      ctrlWrap.appendChild(makeBtn(labelTxt, "bg-slate-700", async () => {
+        if (!confirm(`${tile.name} tapusunu bankaya ${pData.mortgaged ? "kalan %40" : "%90"} değerine (${fmt(bankSellGain)}) satmak istiyor musunuz?`)) return;
         playSfx("pay");
         const prevM = me.money;
         const nextM = prevM + bankSellGain;
         await patchRoomState({
           [`players/${myId}/money`]: nextM,
           [`properties/${tile.id}`]: null,
-          logs: pushLogs(rs.logs, `🏛️ ${me.name}, ${tile.name} tapusunu bankaya %90 değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`)
+          logs: pushLogs(rs.logs, `🏛️ ${me.name}, ${tile.name} tapusunu bankaya ${pData.mortgaged ? "ipotekli (kalan %40)" : "%90"} değerine sattı ${fmtBal(prevM, bankSellGain, nextM)}.`)
         });
         window.closeModal("tileModal");
       }));

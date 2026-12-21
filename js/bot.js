@@ -7,6 +7,11 @@ import {
 import { ownsFullGroup, canBuildEvenly, canSellEvenly } from "./deeds.js";
 import { executeAcceptedTrade } from "./trade.js";
 
+function groupHasAnyHouses(group, props) {
+  if (!group) return false;
+  return TILES.filter(gt => gt.group === group).some(gt => (props[gt.id]?.houses || 0) > 0);
+}
+
 export function scheduleBotTurnIfNeeded(activePlayer, handlers) {
   const roomState = store.roomState;
   if (!roomState || store.isSinglePaused || store.isSpectator || roomState.hostId !== getMyId() || roomState.phase === "ended") {
@@ -131,7 +136,12 @@ export async function runBotTurn(bot, handlers) {
 
     const botTiles = TILES.filter(t => props[t.id]?.owner === bot.id);
 
-    const mortgageable = botTiles.find(t => !props[t.id].mortgaged && (props[t.id].houses || 0) === 0);
+    // Önce yalnızca grubunda HİÇ ev olmayan tapuları ipotek et
+    const mortgageable = botTiles.find(t =>
+      !props[t.id].mortgaged &&
+      (props[t.id].houses || 0) === 0 &&
+      !groupHasAnyHouses(t.group, props)
+    );
     if (mortgageable) {
       const val = mortgageable.price / 2;
       const nextM = bot.money + val;
@@ -143,6 +153,7 @@ export async function runBotTurn(bot, handlers) {
       return;
     }
 
+    // Grubunda ev varsa önce evleri dengeli şekilde sat
     const houseTile = botTiles.find(t => (props[t.id].houses || 0) > 0 && canSellEvenly(t, props));
     if (houseTile) {
       const val = houseTile.houseCost / 2;
@@ -155,8 +166,14 @@ export async function runBotTurn(bot, handlers) {
       return;
     }
 
-    if (!roomState.pendingTrade && botTiles.length > 0) {
-      const targetTile = botTiles[0];
+    // Evler bittiyse takas / satış için grubunda ev olmayan tapuları seç
+    const cleanTiles = botTiles.filter(t =>
+      (props[t.id].houses || 0) === 0 &&
+      !groupHasAnyHouses(t.group, props)
+    );
+
+    if (!roomState.pendingTrade && cleanTiles.length > 0) {
+      const targetTile = cleanTiles[0];
       const askPrice = Math.round((targetTile.price * (props[targetTile.id].mortgaged ? 0.65 : 0.9)) / 1000) * 1000;
       const candidates = getOrderedPlayers().filter(p => p.id !== bot.id && !p.bankrupt && p.money >= askPrice);
       const rejectedMap = roomState.rejectedTrades || {};
@@ -203,14 +220,20 @@ export async function runBotTurn(bot, handlers) {
       }
     }
 
-    if (botTiles.length > 0) {
-      const sellTile = botTiles[0];
-      const bankPay = Math.round((sellTile.price * 0.6) / 1000) * 1000;
+    // Bankaya satış (ipoteksiz: %90, ipotekli: kalan %40 -> toplam %90)
+    if (cleanTiles.length > 0) {
+      const sellTile = cleanTiles[0];
+      const isMort = !!props[sellTile.id]?.mortgaged;
+      const sellRatio = isMort ? 0.4 : 0.9;
+      const bankPay = Math.round((sellTile.price * sellRatio) / 1000) * 1000;
       const nextM = bot.money + bankPay;
       await patchRoomState({
         [`players/${bot.id}/money`]: nextM,
         [`properties/${sellTile.id}`]: null,
-        logs: pushLogs(roomState.logs, `🏛️ ${bot.name}, ${sellTile.name} tapusunu bankaya %60 değerine (${fmt(bankPay)}) sattı ${fmtBal(bot.money, bankPay, nextM)}.`)
+        logs: pushLogs(
+          roomState.logs,
+          `🏛️ ${bot.name}, ${sellTile.name} tapusunu bankaya ${isMort ? "ipotekli (kalan %40)" : "%90"} değerine (${fmt(bankPay)}) sattı ${fmtBal(bot.money, bankPay, nextM)}.`
+        )
       });
       return;
     }
